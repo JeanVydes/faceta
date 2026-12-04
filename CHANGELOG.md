@@ -37,5 +37,6 @@
 - Rasterize shaped text glyphs through Vello, add image placement, and cull painted boxes against a viewport.
 - Add a host-side effect executor with later completion and cancellation of stale operations.
 - Complete the accessible tree: real bounds from layout, logical focus, and one platform action per bound action.
+- Add a text inspector that renders a live projection as a tree, and `cargo xtask conformance` to run the headless conformance script.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

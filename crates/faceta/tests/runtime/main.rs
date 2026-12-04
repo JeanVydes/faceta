@@ -14,6 +14,7 @@ mod fixtures;
 mod geometry;
 mod identity;
 mod inspect;
+mod inspector;
 mod interaction;
 mod observation;
 mod patch;

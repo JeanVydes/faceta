@@ -32,6 +32,24 @@ fn run() -> Result<(), RunError> {
     match invocation {
         Invocation::Verify => {}
         Invocation::VerifyTag(tag) => release::verify_tag(tag, &version)?,
+        Invocation::Conformance => {
+            let status = std::process::Command::new(env!("CARGO"))
+                .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+                .args([
+                    "run",
+                    "--quiet",
+                    "-p",
+                    "faceta",
+                    "--features",
+                    "headless,inspect",
+                    "--example",
+                    "conformance",
+                ])
+                .status()?;
+            if !status.success() {
+                return Err(RunError::Conformance(status.code()));
+            }
+        }
     }
 
     writeln!(
@@ -61,4 +79,6 @@ enum RunError {
     Release(#[from] release::TagError),
     #[error("could not write the verification result")]
     Output(#[from] io::Error),
+    #[error("conformance example exited with {0:?}")]
+    Conformance(Option<i32>),
 }
