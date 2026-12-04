@@ -12,6 +12,7 @@ mod ime;
 mod input;
 mod invalidation;
 mod layout;
+mod overlay;
 mod presenter;
 mod router;
 mod surface;
@@ -23,6 +24,7 @@ pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
 pub use invalidation::{LayoutCache, LayoutWork};
 pub use layout::{MeasureError, layout, origin};
+pub use overlay::{Overlay, OverlayKind, Overlays, PressOutcome};
 pub use presenter::{
     AccessibilityRequest, Desktop, DesktopConfig, DesktopError, DesktopHandler, run,
 };
