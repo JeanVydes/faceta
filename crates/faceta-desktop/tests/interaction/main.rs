@@ -2,6 +2,7 @@
 
 mod overlay;
 mod router;
+mod scroll;
 
 use faceta::core::interaction::Focus;
 use faceta::{
@@ -191,6 +192,37 @@ fn accesskit_update_has_one_root_and_keeps_redaction() -> Result<(), Box<dyn std
     assert!(names.contains(&"Press"));
     assert!(names.contains(&"[redacted]"));
     assert!(!names.contains(&"1234"));
+    Ok(())
+}
+
+#[test]
+fn accesskit_update_carries_real_bounds_and_focus() -> Result<(), Box<dyn std::error::Error>> {
+    let host = Headless::new(App, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let viewport = faceta::layout::Size::new(
+        faceta::layout::Length::units(100),
+        faceta::layout::Length::units(100),
+    );
+    let solved = faceta_desktop::layout(&snapshot, viewport)?;
+    let button = snapshot
+        .find(&"/root/button".parse()?)
+        .ok_or("missing button")?
+        .id();
+    let update = faceta_desktop::tree_update_with(&snapshot, &|id| solved.bounds(id).copied());
+    assert_eq!(update.focus, accesskit::NodeId(0));
+    let button_node = update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == accesskit::NodeId(button.accesskit_id()))
+        .map(|(_, node)| node);
+    let Some(node) = button_node else {
+        return Err("button missing from the tree".into());
+    };
+    let bounds = node.bounds().ok_or("button has no bounds")?;
+    assert!(bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0, "{bounds:?}");
+
+    let focused = faceta_desktop::focused_tree(&snapshot, &|_| None, Some(button));
+    assert_eq!(focused.focus, accesskit::NodeId(button.accesskit_id()));
     Ok(())
 }
 

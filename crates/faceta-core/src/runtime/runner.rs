@@ -374,6 +374,23 @@ impl<A: Application> Runtime<A> {
     }
 
     /// Takes the effects the host should perform now.
+    pub fn take_effects_range(&mut self) -> Vec<Effect<A::Effect>> {
+        self.take_effects()
+    }
+
+    /// Returns an effect to the pending set when the host could not run it.
+    pub fn restore_effect(&mut self, effect: Effect<A::Effect>) {
+        self.handed.remove(&effect.operation);
+        self.effects.insert(
+            effect.operation,
+            Pending {
+                lifetime: effect.lifetime,
+                request: effect.request,
+            },
+        );
+    }
+
+    /// Takes the effects the host should perform now.
     pub fn take_effects(&mut self) -> Vec<Effect<A::Effect>> {
         let stale: Vec<_> = self
             .effects

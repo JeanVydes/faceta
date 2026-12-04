@@ -28,6 +28,54 @@ pub struct Painted {
     pub opacity: f32,
 }
 
+/// A shaped run of text positioned in the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRun {
+    /// Font file the glyphs belong to.
+    pub font: parley::FontData,
+    /// Em size in logical units.
+    pub size: f32,
+    /// Fill color.
+    pub color: Color,
+    /// Glyphs with their layout-space origins.
+    pub glyphs: Vec<(u16, f32, f32)>,
+    /// Offset applied to every glyph.
+    pub origin: (f32, f32),
+}
+
+/// An RGBA8 image placed in the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    /// Width in device pixels.
+    pub width: u32,
+    /// Height in device pixels.
+    pub height: u32,
+    /// RGBA8 pixels, row major.
+    pub pixels: Vec<u8>,
+    /// Placement origin in logical units.
+    pub origin: (f32, f32),
+}
+
+/// Returns the painted boxes whose bounds intersect a viewport.
+///
+/// Culling keeps work proportional to what is visible: an offscreen subtree is
+/// skipped before it is painted or uploaded.
+pub fn cull(painted: &[Painted], viewport: Bounds) -> Vec<Painted> {
+    painted
+        .iter()
+        .filter(|box_| intersects(box_.bounds, viewport))
+        .cloned()
+        .collect()
+}
+
+fn intersects(a: Bounds, b: Bounds) -> bool {
+    let right = a.x + a.size.width.get();
+    let bottom = a.y + a.size.height.get();
+    let b_right = b.x + b.size.width.get();
+    let b_bottom = b.y + b.size.height.get();
+    a.x < b_right && b.x < right && a.y < b_bottom && b.y < bottom
+}
+
 /// A captured raster image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Capture {

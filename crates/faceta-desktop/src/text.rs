@@ -25,6 +25,28 @@ pub struct TextLayout {
     pub lines: Vec<Line>,
     /// Line height in logical units.
     pub line_height: f32,
+    /// Positioned glyphs ready for a rasterizer, in paint order.
+    pub glyphs: Vec<ShapedGlyph>,
+    /// Font file the glyphs refer to, if any.
+    pub font: Option<parley::FontData>,
+}
+
+/// One positioned glyph from a shaped run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapedGlyph {
+    /// Glyph identifier in the font.
+    pub id: u16,
+    /// Horizontal origin in layout coordinates.
+    pub x: f32,
+    /// Vertical origin in layout coordinates.
+    pub y: f32,
+}
+
+impl TextLayout {
+    /// Returns the glyph identifiers in paint order, for tests.
+    pub fn glyph_ids(&self) -> Vec<u16> {
+        self.glyphs.iter().map(|glyph| glyph.id).collect()
+    }
 }
 
 impl TextLayout {
@@ -130,7 +152,38 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
         let line_height = lines
             .first()
             .map_or(size * 1.2, |_| layout.height() / lines.len().max(1) as f32);
-        TextLayout { lines, line_height }
+
+        // Positioned glyphs are what a rasterizer consumes, so they are
+        // captured here while the layout is alive.
+        let mut glyphs = Vec::new();
+        let mut font = None;
+        for line in layout.lines() {
+            for item in line.items() {
+                if let parley::PositionedLayoutItem::GlyphRun(run) = item {
+                    let origin = run.offset();
+                    let baseline = run.baseline();
+                    let source = run.run();
+                    if font.is_none() {
+                        font = Some(source.font().clone());
+                    }
+                    for cluster in source.clusters() {
+                        for glyph in cluster.glyphs() {
+                            glyphs.push(ShapedGlyph {
+                                id: u16::try_from(glyph.id).unwrap_or(u16::MAX),
+                                x: origin + glyph.x,
+                                y: baseline + glyph.y,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        TextLayout {
+            lines,
+            line_height,
+            glyphs,
+            font,
+        }
     })
 }
 

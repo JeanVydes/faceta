@@ -106,12 +106,15 @@ impl<A: Application> Headless<A> {
     }
 
     fn perform_effects(&mut self) -> Result<(), DriveError> {
-        for effect in self.runtime.take_effects() {
+        // Effects are recorded as issued but only completed when a result was
+        // queued. Without one, the host still owes a result and can deliver it
+        // later through `runtime_mut().complete`.
+        for effect in self.runtime.take_effects_range() {
             self.issued.push(effect.operation);
-            let result = self
-                .results
-                .pop_front()
-                .unwrap_or(Completion::Failed("no queued result".to_owned()));
+            let Some(result) = self.results.pop_front() else {
+                self.runtime.restore_effect(effect);
+                continue;
+            };
             // Admission can legitimately fail when the queue is full; the
             // effect result is then lost and the caller sees it as pending.
             if self.runtime.complete(effect.operation, result).is_ok() {
@@ -150,6 +153,76 @@ where
     /// Returns the effects a host still owes a result for.
     pub fn outstanding(&mut self) -> Vec<Effect<A::Effect>> {
         self.runtime.take_effects()
+    }
+}
+
+/// Host-side executor for effects that finish later.
+///
+/// A real application hands an effect to a worker, a timer, or an async task
+/// and delivers the completion when it arrives. This executor keeps that
+/// boundary explicit: effects are queued with their operation identity, and
+/// the test or host decides when and how each one completes.
+#[derive(Debug)]
+pub struct Executor<E> {
+    running: VecDeque<(OperationId, E)>,
+    cancelled: Vec<OperationId>,
+}
+
+impl<E> Default for Executor<E> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<E> Executor<E> {
+    /// Creates an executor with no running work.
+    pub fn new() -> Self {
+        Self {
+            running: VecDeque::new(),
+            cancelled: Vec::new(),
+        }
+    }
+
+    /// Accepts an issued effect, as a host would when spawning its task.
+    pub fn start(&mut self, effect: Effect<E>) {
+        self.running.push_back((effect.operation, effect.request));
+    }
+
+    /// Returns how many effects are still running.
+    pub fn running(&self) -> usize {
+        self.running.len()
+    }
+
+    /// Returns the operations cancelled since the last drain.
+    pub fn cancelled(&self) -> &[OperationId] {
+        &self.cancelled
+    }
+
+    /// Cancels every running effect owned by a stale lifetime.
+    ///
+    /// Late results for these operations are discarded by the runtime, so
+    /// cancelling only stops unnecessary work.
+    pub fn cancel_stale(&mut self, is_live: impl Fn(OperationId) -> bool) {
+        let mut live = VecDeque::new();
+        for (operation, request) in std::mem::take(&mut self.running) {
+            if is_live(operation) {
+                live.push_back((operation, request));
+            } else {
+                self.cancelled.push(operation);
+            }
+        }
+        self.running = live;
+    }
+
+    /// Completes one running effect with a host result.
+    ///
+    /// Returns the operation and its request so the caller can deliver the
+    /// completion to the runtime.
+    pub fn finish(&mut self, index: usize) -> Option<(OperationId, E)> {
+        if index >= self.running.len() {
+            return None;
+        }
+        self.running.remove(index)
     }
 }
 

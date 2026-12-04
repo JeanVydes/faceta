@@ -3,5 +3,5 @@
 mod host;
 mod probe;
 
-pub use host::{ClockOverflow, Headless};
+pub use host::{ClockOverflow, Executor, Headless};
 pub use probe::{Probe, ProbeError};

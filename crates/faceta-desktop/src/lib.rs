@@ -15,10 +15,11 @@ mod layout;
 mod overlay;
 mod presenter;
 mod router;
+mod scroll;
 mod surface;
 mod text;
 
-pub use accessibility::{Element, project, tree_update};
+pub use accessibility::{Element, focused_tree, project, tree_update, tree_update_with};
 pub use dispatch::{Dispatch, EditIntent, Intent, Source, from_input, tab};
 pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
@@ -29,6 +30,7 @@ pub use presenter::{
     AccessibilityRequest, Desktop, DesktopConfig, DesktopError, DesktopHandler, run,
 };
 pub use router::{Emitted, HitArea, Router, extent, topmost};
+pub use scroll::ScrollBar;
 pub use surface::{SurfaceError, SurfaceEvent, SurfaceLifecycle};
 pub use text::CaretRect as ImeArea;
 pub use text::{CaretRect, Line, TextError, TextLayout, caret, shape};

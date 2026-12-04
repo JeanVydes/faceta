@@ -906,6 +906,7 @@ dependencies = [
  "faceta-core",
  "faceta-desktop",
  "faceta-style",
+ "parley",
  "pollster",
  "thiserror 2.0.21",
  "vello",

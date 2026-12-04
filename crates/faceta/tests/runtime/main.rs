@@ -5,6 +5,7 @@
 mod accessibility;
 mod adversarial;
 mod agent;
+mod async_effects;
 mod components;
 mod diagnostics;
 mod effects;

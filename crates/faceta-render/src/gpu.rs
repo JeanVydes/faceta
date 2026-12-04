@@ -10,13 +10,13 @@ use faceta_core::view::LayoutResult;
 use faceta_style::Color;
 use faceta_style::Length;
 use vello::{
-    AaConfig, RenderParams, Renderer, RendererOptions, Scene,
+    AaConfig, Glyph, RenderParams, Renderer, RendererOptions, Scene,
     kurbo::{Affine, Rect, RoundedRect},
     peniko::{Color as PenikoColor, Fill},
     wgpu,
 };
 
-use super::{Capture, Painted, paint_boxes};
+use super::{Capture, Painted, TextRun, paint_boxes};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -276,12 +276,31 @@ impl GpuRenderer {
         layout: &LayoutResult<NodeId>,
         size: (u32, u32),
     ) -> Result<(Capture, Vec<Painted>), RenderError> {
+        self.capture_with(snapshot, layout, size, &[])
+    }
+
+    /// Paints a projection plus text runs and captures the result.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::ZeroSize`] for an empty target and
+    /// [`RenderError::Init`] when rasterization fails.
+    pub fn capture_with(
+        &mut self,
+        snapshot: &Snapshot,
+        layout: &LayoutResult<NodeId>,
+        size: (u32, u32),
+        text: &[TextRun],
+    ) -> Result<(Capture, Vec<Painted>), RenderError> {
         let (width, height) = size;
         if width == 0 || height == 0 {
             return Err(RenderError::ZeroSize);
         }
         let painted = paint_boxes(snapshot, layout);
-        let scene = scene(&painted);
+        let mut scene = scene(&painted);
+        for run in text {
+            draw_text(&mut scene, run);
+        }
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("faceta-render target"),
             size: wgpu::Extent3d {
@@ -461,4 +480,30 @@ pub enum RenderError {
     /// No window surface is attached to this renderer.
     #[error("no surface is attached")]
     NoSurface,
+}
+
+/// Appends one shaped text run to a scene.
+pub fn draw_text(scene: &mut Scene, run: &TextRun) {
+    let color = PenikoColor::from_rgba8(
+        run.color.red(),
+        run.color.green(),
+        run.color.blue(),
+        run.color.alpha(),
+    );
+    scene
+        .draw_glyphs(&run.font)
+        .font_size(run.size)
+        .brush(color)
+        .transform(Affine::translate((
+            f64::from(run.origin.0),
+            f64::from(run.origin.1),
+        )))
+        .draw(
+            Fill::NonZero,
+            run.glyphs.iter().map(|(id, x, y)| Glyph {
+                id: u32::from(*id),
+                x: *x,
+                y: *y,
+            }),
+        );
 }

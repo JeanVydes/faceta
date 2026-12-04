@@ -102,3 +102,69 @@ fn presented_frames_report_their_timing() -> Result<(), Box<dyn std::error::Erro
     let (_capture, _painted) = renderer.capture(&snapshot, &solved, (40, 40))?;
     Ok(())
 }
+
+#[test]
+fn text_glyphs_are_rasterized_into_the_capture() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::style::TextStyle;
+    use faceta_render::TextRun;
+
+    let host = Headless::new(App, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let viewport = Size::new(Length::units(200), Length::units(60));
+    let solved = layout(&snapshot, viewport)?;
+
+    let style = TextStyle::new().size(Length::units(24));
+    let shaped = faceta_desktop::shape("Hg", &style, Length::units(200))?;
+    assert!(!shaped.glyphs.is_empty(), "shaping produced no glyphs");
+    let font = shaped.font.clone().ok_or("missing shaped font")?;
+    let run = TextRun {
+        font,
+        size: 24.0,
+        color: Color::rgb(0, 0, 0),
+        glyphs: shaped
+            .glyphs
+            .iter()
+            .map(|glyph| (glyph.id, glyph.x, glyph.y))
+            .collect(),
+        origin: (4.0, 4.0),
+    };
+
+    let mut renderer = GpuRenderer::new()?;
+    let (plain, _) = renderer.capture(&snapshot, &solved, (200, 60))?;
+    let (with_text, _) = renderer.capture_with(&snapshot, &solved, (200, 60), &[run])?;
+    assert_ne!(plain, with_text, "drawing glyphs must change pixels");
+    assert!(with_text.painted() >= plain.painted());
+    Ok(())
+}
+
+#[test]
+fn culling_keeps_only_intersecting_boxes() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::view::Bounds;
+    use faceta_render::cull;
+
+    let host = Headless::new(App, (), Limits::default())?;
+    let viewport = Size::new(Length::units(40), Length::units(40));
+    let solved = layout(&host.runtime().snapshot(), viewport)?;
+    let boxes = paint_boxes(&host.runtime().snapshot(), &solved);
+
+    let visible = cull(
+        &boxes,
+        Bounds {
+            x: 0.0,
+            y: 0.0,
+            size: Size::new(Length::units(10), Length::units(10)),
+        },
+    );
+    assert_eq!(visible.len(), boxes.len(), "the panel starts at the origin");
+
+    let offscreen = cull(
+        &boxes,
+        Bounds {
+            x: 500.0,
+            y: 500.0,
+            size: Size::new(Length::units(10), Length::units(10)),
+        },
+    );
+    assert!(offscreen.is_empty(), "nothing intersects a far viewport");
+    Ok(())
+}
