@@ -6,9 +6,9 @@ use crate::identity::next_runtime;
 use crate::view::NodeSnapshot;
 
 use super::{
-    Application, CancelReason, Command, CommandId, Commit, Completion, DriveError, Effect, Fault,
-    Lifetime, OperationId, Outcome, Pending, Receipt, Rejection, Revision, Snapshot, StartError,
-    Status, Step, SubmitError, TraceEvent, Update,
+    ActionRequest, Application, CancelReason, Command, CommandId, Commit, Completion, DriveError,
+    Effect, Fault, Lifetime, OperationId, Outcome, Pending, Receipt, Rejection, Revision, Snapshot,
+    StartError, Status, Step, SubmitError, TraceEvent, Update,
     queue::{Queue, Queued, Scheduled},
     registry::Registry,
 };
@@ -293,16 +293,22 @@ impl<A: Application> Runtime<A> {
                 operation,
                 completion,
             }),
-            Command::Action(request) => {
-                let actual = self.published.revision;
-                if let Some(expected) = request.expected
-                    && expected != actual
-                {
-                    return Err(Rejection::RevisionConflict { expected, actual });
-                }
-                self.registry.message(request).map(Delivery::Message)
+            Command::Action(request) => self.action(request).map(Delivery::Message),
+            Command::ActionWithMessage { request, message } => {
+                self.action(request)?;
+                Ok(Delivery::Message(message))
             }
         }
+    }
+
+    fn action(&self, request: ActionRequest) -> Result<A::Message, Rejection> {
+        let actual = self.published.revision;
+        if let Some(expected) = request.expected
+            && expected != actual
+        {
+            return Err(Rejection::RevisionConflict { expected, actual });
+        }
+        self.registry.message(request)
     }
 
     fn publish(

@@ -30,7 +30,7 @@ fn inspector_targets_a_revision_and_uses_the_runtime_dispatcher() -> TestResult 
     );
 
     let request = target.request(Action::Activate);
-    apply(&mut host, Command::Action(request))?;
+    apply(&mut host, Command::Action(request.clone()))?;
     let after = host.runtime().snapshot();
     assert_eq!(
         after.revision().sequence(),

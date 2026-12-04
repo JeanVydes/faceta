@@ -11,7 +11,9 @@ mod registry;
 mod runner;
 
 pub use application::{Application, Update};
-pub use command::{ActionRequest, Command, CommandId, Outcome, Receipt, Rejection, SubmitError};
+pub use command::{
+    ActionRequest, Command, CommandId, Outcome, Payload, Receipt, Rejection, SubmitError,
+};
 pub use effect::{Completion, Effect, Lifetime, OperationId, Pending};
 pub use lifecycle::{CancelReason, DriveError, Fault, StartError, Status};
 pub use observation::{Commit, Revision, Snapshot, Step, TraceEvent};

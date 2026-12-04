@@ -141,7 +141,7 @@ pub struct SemanticSnapshot {
     role: SemanticRole,
     name: Arc<str>,
     enabled: bool,
-    actions: &'static [Action],
+    actions: Arc<[Action]>,
     sensitive: bool,
 }
 
@@ -150,7 +150,7 @@ impl SemanticSnapshot {
         role: SemanticRole,
         name: Arc<str>,
         enabled: bool,
-        actions: &'static [Action],
+        actions: Arc<[Action]>,
         sensitive: bool,
     ) -> Self {
         Self {
@@ -178,8 +178,8 @@ impl SemanticSnapshot {
     }
 
     /// Lists the semantic actions available at this revision.
-    pub fn actions(&self) -> &'static [Action] {
-        self.actions
+    pub fn actions(&self) -> &[Action] {
+        &self.actions
     }
 
     /// Reports whether the original name was redacted.

@@ -141,3 +141,63 @@ fn dispatch_validates_actions_against_the_committed_control_state() -> TestResul
     );
     Ok(())
 }
+
+#[test]
+fn a_node_advertises_every_bound_action_in_order() -> TestResult {
+    use faceta::core::identity::NodeKey;
+    use faceta::core::runtime::{Application, Limits, Update};
+    use faceta::core::view::{Node, SemanticRole, Semantics};
+
+    struct Multi;
+    impl Application for Multi {
+        type State = ();
+        type Message = &'static str;
+        type Effect = ();
+
+        fn view(&self, (): &()) -> Vec<Node<Self::Message>> {
+            vec![
+                Node::new(NodeKey::from_static("multi")).semantics(
+                    Semantics::new(SemanticRole::new("test", "multi"), "multi")
+                        // Order of binding is the order advertised.
+                        .bind(Action::Change, || "changed")
+                        .bind(Action::Activate, || "activated")
+                        // Re-binding replaces the factory but keeps the slot.
+                        .bind(Action::Change, || "changed again"),
+                ),
+            ]
+        }
+
+        fn update(&self, (): &mut (), _: Self::Message, _: &mut Update<'_, Self::Message, ()>) {}
+    }
+
+    let host = Headless::new(Multi, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let node = snapshot.nodes().first().ok_or("missing node")?;
+    let semantics = node.semantics().ok_or("missing semantics")?;
+    assert_eq!(semantics.actions(), &[Action::Change, Action::Activate][..]);
+    assert_eq!(Action::from_name("scroll"), Some(Action::Scroll));
+    assert_eq!(Action::from_name("nope"), None);
+    assert_eq!(Action::ALL.len(), 11);
+    Ok(())
+}
+
+#[test]
+fn an_action_request_carries_its_payload_and_preconditions() -> TestResult {
+    use faceta::core::runtime::{ActionRequest, Payload};
+
+    let (host, path, _) = host()?;
+    let snapshot = host.runtime().snapshot();
+    let target = snapshot.find(&path).ok_or("missing target")?.id();
+    let request = ActionRequest::new(target, Action::Change)
+        .with_payload(Payload::Text("ñ".to_owned()))
+        .at_revision(snapshot.revision());
+    assert_eq!(request.action(), Action::Change);
+    assert_eq!(request.target(), target);
+    assert_eq!(request.payload(), &Payload::Text("ñ".to_owned()));
+    assert_eq!(request.expected_revision(), Some(snapshot.revision()));
+    // The payload is part of equality, so two requests differ by it.
+    let other =
+        ActionRequest::new(target, Action::Change).with_payload(Payload::Text("x".to_owned()));
+    assert_ne!(request, other);
+    Ok(())
+}

@@ -29,6 +29,16 @@ impl CommandId {
 pub enum Command<M, E = ()> {
     /// Dispatch a semantic interaction to a retained control.
     Action(ActionRequest),
+    /// Dispatch an action and also deliver its payload as a message.
+    ///
+    /// This is the escape hatch for hosts that need the raw data without a
+    /// second round trip.
+    ActionWithMessage {
+        /// Action and payload to dispatch.
+        request: ActionRequest,
+        /// Message delivered in the same turn after the action.
+        message: M,
+    },
     /// Deliver a typed application message.
     Message(M),
     /// Deliver the terminal result of a managed effect.
@@ -40,12 +50,32 @@ pub enum Command<M, E = ()> {
     },
 }
 
+/// Data carried by an action, when the action has one.
+///
+/// Most actions are signals with no payload. Editing, scrolling, and value
+/// changes carry the value that caused them so an application can handle
+/// them without reading presenter state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Payload {
+    /// No additional data.
+    #[default]
+    None,
+    /// Text inserted or committed.
+    Text(String),
+    /// A value change in logical units.
+    Delta(i64),
+    /// A logical key name such as `Enter`.
+    Key(String),
+}
+
 /// A semantic action targeted at a particular instance of a control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionRequest {
     pub(super) target: NodeId,
     pub(super) action: Action,
     pub(super) expected: Option<Revision>,
+    pub(super) payload: Payload,
 }
 
 impl ActionRequest {
@@ -55,13 +85,40 @@ impl ActionRequest {
             target,
             action,
             expected: None,
+            payload: Payload::None,
         }
+    }
+
+    /// Attaches the data that caused the action.
+    pub fn with_payload(mut self, payload: Payload) -> Self {
+        self.payload = payload;
+        self
+    }
+
+    /// Returns the action being dispatched.
+    pub fn action(&self) -> Action {
+        self.action
+    }
+
+    /// Returns the target handle.
+    pub fn target(&self) -> NodeId {
+        self.target
+    }
+
+    /// Returns the attached payload.
+    pub fn payload(&self) -> &Payload {
+        &self.payload
     }
 
     /// Requires the runtime to still be at the observed control-tree revision.
     pub fn at_revision(mut self, expected: Revision) -> Self {
         self.expected = Some(expected);
         self
+    }
+
+    /// Returns the revision precondition, if any.
+    pub fn expected_revision(&self) -> Option<Revision> {
+        self.expected
     }
 }
 

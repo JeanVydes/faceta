@@ -4,13 +4,22 @@ use std::sync::Arc;
 
 use super::{Action, ActionError, REDACTED, SemanticRole, SemanticSnapshot};
 
+/// One bound action and the message factory it produces.
+struct Binding<M> {
+    action: Action,
+    message: Box<dyn Fn() -> M>,
+}
+
 /// Optional accessible metadata and action bindings for a view node.
+///
+/// A node may bind any action in the closed [`Action`] vocabulary. Bindings
+/// are kept in declaration order, so an advertised action list is stable.
 pub struct Semantics<M> {
     role: SemanticRole,
     name: Arc<str>,
     enabled: bool,
     sensitive: bool,
-    activation: Option<Box<dyn Fn() -> M>>,
+    bindings: Vec<Binding<M>>,
 }
 
 impl<M> Semantics<M> {
@@ -21,7 +30,7 @@ impl<M> Semantics<M> {
             name: name.into(),
             enabled: true,
             sensitive: false,
-            activation: None,
+            bindings: Vec::new(),
         }
     }
 
@@ -42,37 +51,55 @@ impl<M> Semantics<M> {
 
     /// Associates an action with a message factory.
     ///
-    /// Binding the same action again replaces its factory.
+    /// Binding the same action again replaces its factory and keeps its
+    /// original position.
     pub fn bind(mut self, action: Action, message: impl Fn() -> M + 'static) -> Self {
-        match action {
-            Action::Activate => self.activation = Some(Box::new(message)),
+        let binding = Binding {
+            action,
+            message: Box::new(message),
+        };
+        match self
+            .bindings
+            .iter_mut()
+            .find(|existing| existing.action == action)
+        {
+            Some(existing) => existing.message = binding.message,
+            None => self.bindings.push(binding),
         }
         self
     }
 
     pub(super) fn snapshot(&self) -> SemanticSnapshot {
-        let actions: &'static [Action] = if self.binding(Action::Activate).is_ok() {
-            &[Action::Activate]
-        } else {
-            &[]
-        };
+        let actions: Vec<Action> = self
+            .bindings
+            .iter()
+            .filter(|_| self.enabled)
+            .map(|binding| binding.action)
+            .collect();
         let name: Arc<str> = if self.sensitive {
             REDACTED.into()
         } else {
             self.name.clone()
         };
-        SemanticSnapshot::new(self.role, name, self.enabled, actions, self.sensitive)
+        SemanticSnapshot::new(
+            self.role,
+            name,
+            self.enabled,
+            actions.into(),
+            self.sensitive,
+        )
     }
 
     pub(super) fn message(&self, action: Action) -> Result<M, ActionError> {
-        self.binding(action).map(|binding| binding())
+        self.binding(action).map(|binding| (binding.message)())
     }
 
-    fn binding(&self, action: Action) -> Result<&dyn Fn() -> M, ActionError> {
-        let binding = match action {
-            Action::Activate => self.activation.as_deref(),
-        }
-        .ok_or(ActionError::Unsupported)?;
+    fn binding(&self, action: Action) -> Result<&Binding<M>, ActionError> {
+        let binding = self
+            .bindings
+            .iter()
+            .find(|binding| binding.action == action)
+            .ok_or(ActionError::Unsupported)?;
         if self.enabled {
             Ok(binding)
         } else {
