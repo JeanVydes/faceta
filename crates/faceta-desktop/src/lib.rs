@@ -21,6 +21,8 @@ mod text;
 
 pub use accessibility::{Element, focused_tree, project, tree_update, tree_update_with};
 pub use dispatch::{Dispatch, EditIntent, Intent, Source, from_input, tab};
+#[cfg(feature = "gpu")]
+pub use faceta_render;
 pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
 pub use invalidation::{LayoutCache, LayoutWork};
@@ -34,3 +36,4 @@ pub use scroll::ScrollBar;
 pub use surface::{SurfaceError, SurfaceEvent, SurfaceLifecycle};
 pub use text::CaretRect as ImeArea;
 pub use text::{CaretRect, Line, TextError, TextLayout, caret, shape};
+pub use winit;

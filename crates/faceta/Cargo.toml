@@ -19,7 +19,7 @@ include = [
 
 [features]
 default = []
-desktop = ["dep:faceta-desktop"]
+desktop = ["dep:faceta-desktop", "faceta-desktop/gpu"]
 terminal = ["dep:faceta-terminal"]
 headless = ["dep:faceta-headless"]
 inspect = ["dep:faceta-inspect"]
@@ -40,6 +40,10 @@ required-features = ["headless", "inspect"]
 [[example]]
 name = "conformance"
 required-features = ["headless", "inspect"]
+
+[[example]]
+name = "reference_app"
+required-features = ["headless", "terminal", "inspect", "desktop"]
 
 [[test]]
 name = "consumer"

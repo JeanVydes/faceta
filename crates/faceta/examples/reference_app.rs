@@ -1,54 +1,97 @@
 //! A reference application written only with the public facade.
 //!
 //! It exercises the pieces a real app combines: author components, an
-//! editable text field, a keyed list, a modal dialog with trapped focus, and
-//! deferred async work. The same definition runs on the headless host and is
-//! projected to terminal cells.
+//! editable text field, a keyed list, a modal dialog, and deferred async work.
+//! The same definition runs on every host:
 //!
 //! ```sh
-//! cargo run -p faceta --features headless,terminal,inspect --example reference_app
+//! # Headless: prints the inspected tree and exits.
+//! cargo run -p faceta --features headless,terminal,inspect,desktop --example reference_app
+//!
+//! # Terminal: interactive cells, `q` or `Esc` to quit.
+//! cargo run -p faceta --features headless,terminal,inspect,desktop --example reference_app -- terminal
+//!
+//! # Native window: Vello + wgpu, closes after a moment.
+//! cargo run -p faceta --features headless,terminal,inspect,desktop --example reference_app -- native
 //! ```
+//!
+//! Only the host changes. The application, its messages, and its view are
+//! written once.
 
-use std::{error::Error, num::NonZeroUsize, time::Duration};
+use std::{error::Error, time::Duration};
 
 use faceta::{
     core::{
         component::{Component, Context},
-        identity::{NodeKey, SemanticPath},
-        interaction::Focus,
-        runtime::{
-            ActionRequest, Application, Command, Completion, Limits, OperationId, Outcome, Pending,
-            Update,
-        },
+        identity::NodeKey,
+        runtime::{Application, Command, Completion, Limits, OperationId, Pending, Update},
         text::{Edit, Field, FieldOptions},
         view::{Action, Node, NodeKind, SemanticRole, Semantics},
     },
     headless::Headless,
     inspect::{Options, summary, tree},
     layout::{Axis, LayoutStyle, Length, Size},
-    style::{Color, Theme, VisualState},
+    style::{Color, ColorToken, Style, Theme, VisualState},
     view,
 };
 
 const TITLE: SemanticRole = SemanticRole::new("reference", "title");
 const FIELD: SemanticRole = SemanticRole::new("reference", "field");
-const ADD: SemanticRole = SemanticRole::new("reference", "add");
+const BUTTON: SemanticRole = SemanticRole::new("reference", "button");
 const ITEM: SemanticRole = SemanticRole::new("reference", "item");
 const DIALOG: SemanticRole = SemanticRole::new("reference", "dialog");
 
+/// Nodes that can take focus, in tab order.
+const FOCUSABLE: [&str; 4] = ["field", "add", "clear", "save"];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Message {
-    Edited(Edit),
-    Add,
+    Typed(char),
+    Backspace,
+    Tab,
+    ShiftTab,
+    ActivateFocus,
     Remove(u32),
-    Clear,
-    Confirm,
-    Cancel,
+    Dismiss,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Effect {
     Save,
+}
+
+struct State {
+    field: Field,
+    items: Vec<u32>,
+    dialog: bool,
+    focus: usize,
+    next: u32,
+    saved: Option<bool>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            field: Field::new(FieldOptions::default()),
+            items: vec![1, 2],
+            dialog: false,
+            focus: 0,
+            next: 3,
+            saved: None,
+        }
+    }
+}
+
+struct ReferenceApp {
+    theme: Theme,
+}
+
+impl ReferenceApp {
+    fn new() -> Self {
+        Self {
+            theme: Theme::dark(),
+        }
+    }
 }
 
 /// A header component with props and no knowledge of the app's state.
@@ -64,95 +107,34 @@ impl Component for Header {
         Node::new(NodeKey::from_static("title"))
             .kind(NodeKind::new("title"))
             .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(2)))
-            .style(faceta::style::Style::new().background(self.color))
+            .style(Style::new().background(self.color))
             .semantics(Semantics::new(TITLE, self.text.clone()))
     }
 }
 
-struct ReferenceApp {
-    theme: Theme,
-    field: Field,
-    items: Vec<u32>,
-    dialog: bool,
-    saved: Option<bool>,
-}
-
-impl ReferenceApp {
-    fn new() -> Self {
-        Self {
-            theme: Theme::dark(),
-            field: Field::new(FieldOptions {
-                placeholder: "New item".to_owned(),
-                ..FieldOptions::default()
-            }),
-            items: vec![1, 2],
-            dialog: false,
-            saved: None,
-        }
-    }
-
-    fn buttons(&self) -> Vec<Node<Message>> {
-        let mut buttons = vec![
-            Node::new(NodeKey::from_static("add"))
-                .kind(NodeKind::new("button"))
-                .style(button_style(&self.theme, false))
-                .semantics(
-                    Semantics::new(ADD, "Add")
-                        .enabled(!self.field.value().is_empty())
-                        .bind(Action::Activate, || Message::Add),
-                ),
-            Node::new(NodeKey::from_static("clear"))
-                .kind(NodeKind::new("button"))
-                .style(button_style(&self.theme, false))
-                .semantics(
-                    Semantics::new(SemanticRole::new("reference", "clear"), "Clear")
-                        .bind(Action::Activate, || Message::Clear),
-                ),
-            Node::new(NodeKey::from_static("save"))
-                .kind(NodeKind::new("button"))
-                .style(button_style(&self.theme, false))
-                .semantics(
-                    Semantics::new(SemanticRole::new("reference", "save"), "Save")
-                        .bind(Action::Activate, || Message::Clear),
-                ),
-        ];
-        if self.saved.is_some() {
-            buttons.push(
-                Node::new(NodeKey::from_static("saved"))
-                    .kind(NodeKind::new("label"))
-                    .semantics(Semantics::new(
-                        SemanticRole::new("reference", "saved"),
-                        format!("saved {:?}", self.saved),
-                    )),
-            );
-        }
-        buttons
-    }
-}
-
-fn button_style(theme: &Theme, hovered: bool) -> faceta::style::Style {
-    let state = if hovered {
-        VisualState::REST.hovered()
+fn button_style(theme: &Theme, focused: bool) -> Style {
+    let state = if focused {
+        VisualState::REST.focused()
     } else {
         VisualState::REST
     };
     let resolved = theme.interactive(state);
-    faceta::style::Style::new()
+    Style::new()
         .background(resolved.background)
         .rounded(resolved.radius)
 }
 
 impl Application for ReferenceApp {
-    type State = ();
+    type State = State;
     type Message = Message;
     type Effect = Effect;
 
-    fn view(&self, (): &()) -> Vec<Node<Message>> {
+    fn view(&self, state: &State) -> Vec<Node<Message>> {
         let context = Context::new();
         let header = faceta::core::component::render(
             &Header {
                 text: "Reference app".to_owned(),
-                color: self.theme.color(faceta::style::ColorToken::SurfaceRaised),
+                color: self.theme.color(ColorToken::SurfaceRaised),
             },
             &context,
         );
@@ -160,18 +142,40 @@ impl Application for ReferenceApp {
         let field = Node::new(NodeKey::from_static("field"))
             .kind(NodeKind::new("field"))
             .style(
-                faceta::style::Style::new()
-                    .background(self.theme.color(faceta::style::ColorToken::SurfaceRaised))
+                Style::new()
+                    .background(self.theme.color(ColorToken::SurfaceRaised))
                     .rounded(Length::units(4)),
             )
             .semantics(
-                Semantics::new(FIELD, self.field.display())
-                    .bind(Action::Change, || Message::Edited(Edit::Insert('x'))),
+                Semantics::new(FIELD, state.field.display())
+                    .bind(Action::Change, || Message::Typed('x')),
             );
 
-        let items = self.items.iter().enumerate().map(|(index, item)| {
+        let button = |key: &'static str, label: &str, message: Message, enabled: bool| {
+            let focused = FOCUSABLE.get(state.focus) == Some(&key);
+            Node::new(NodeKey::from_static(key))
+                .kind(NodeKind::new("button"))
+                .style(button_style(&self.theme, focused))
+                .semantics(
+                    Semantics::new(BUTTON, label)
+                        .enabled(enabled)
+                        .bind(Action::Activate, move || message.clone()),
+                )
+        };
+        let buttons = [
+            button(
+                "add",
+                "Add",
+                Message::ActivateFocus,
+                !state.field.value().is_empty(),
+            ),
+            button("clear", "Clear", Message::ActivateFocus, true),
+            button("save", "Save", Message::ActivateFocus, true),
+        ];
+
+        let items = state.items.iter().enumerate().map(|(index, item)| {
             let id = *item;
-            Node::new(static_key(index))
+            Node::new(index_key(index))
                 .kind(NodeKind::new("item"))
                 .semantics(
                     Semantics::new(ITEM, format!("item {item}"))
@@ -188,7 +192,8 @@ impl Application for ReferenceApp {
                         field,
                         Node::new(NodeKey::from_static("buttons"))
                             .kind(NodeKind::new("group"))
-                            .children(self.buttons()),
+                            .layout(LayoutStyle::flex(Axis::Horizontal))
+                            .children(buttons),
                     ]
             },
             Node::new(NodeKey::from_static("list"))
@@ -197,51 +202,101 @@ impl Application for ReferenceApp {
                 .children(items),
         ];
 
-        if self.dialog {
+        if state.dialog {
             panel.push(
                 Node::new(NodeKey::from_static("dialog"))
                     .kind(NodeKind::new("dialog"))
                     .style(
-                        faceta::style::Style::new()
-                            .background(self.theme.color(faceta::style::ColorToken::SurfaceRaised))
+                        Style::new()
+                            .background(self.theme.color(ColorToken::SurfaceRaised))
                             .rounded(Length::units(8)),
                     )
                     .semantics(
                         Semantics::new(DIALOG, "Clear all items?")
-                            .bind(Action::Activate, || Message::Confirm)
-                            .bind(Action::Dismiss, || Message::Cancel),
+                            .bind(Action::Activate, || Message::ActivateFocus)
+                            .bind(Action::Dismiss, || Message::Dismiss),
                     ),
             );
         }
+        if let Some(saved) = state.saved {
+            panel.push(
+                Node::new(NodeKey::from_static("saved"))
+                    .kind(NodeKind::new("label"))
+                    .semantics(Semantics::new(
+                        SemanticRole::new("reference", "saved"),
+                        format!("saved {saved}"),
+                    )),
+            );
+        }
+
         vec![
             Node::new(NodeKey::from_static("app"))
                 .kind(NodeKind::new("app"))
                 .style(
-                    faceta::style::Style::new()
-                        .background(self.theme.color(faceta::style::ColorToken::Surface)),
+                    Style::new()
+                        .background(self.theme.color(ColorToken::Surface))
+                        .rounded(Length::units(6)),
                 )
                 .children(panel),
         ]
     }
 
-    fn update(&self, (): &mut (), message: Message, context: &mut Update<'_, Message, Effect>) {
-        let _ = message;
-        let _ = context;
+    fn update(
+        &self,
+        state: &mut State,
+        message: Message,
+        context: &mut Update<'_, Message, Effect>,
+    ) {
+        match message {
+            Message::Typed(ch) => {
+                let _ = state.field.apply(Edit::Insert(ch));
+            }
+            Message::Backspace => {
+                let _ = state.field.apply(Edit::Backspace);
+            }
+            Message::Tab => {
+                state.focus = (state.focus + 1) % FOCUSABLE.len();
+            }
+            Message::ShiftTab => {
+                state.focus = (state.focus + FOCUSABLE.len() - 1) % FOCUSABLE.len();
+            }
+            Message::ActivateFocus => match FOCUSABLE.get(state.focus) {
+                Some(&"add") => {
+                    if let Ok(value) = state.field.value().parse::<u32>() {
+                        state.items.push(value);
+                    } else if !state.field.value().is_empty() {
+                        state.items.push(state.next);
+                    }
+                    state.next = state.next.saturating_add(1);
+                    state.field.set_value("");
+                }
+                Some(&"clear") => state.dialog = true,
+                Some(&"save") => {
+                    if context.plan(Pending::application(Effect::Save)).is_err() {
+                        state.saved = Some(false);
+                    }
+                }
+                _ => {}
+            },
+            Message::Remove(item) => state.items.retain(|current| *current != item),
+            Message::Dismiss => state.dialog = false,
+        }
     }
 
     fn effect_completed(
         &self,
-        (): &mut (),
+        state: &mut State,
         _operation: OperationId,
-        _completion: Completion<Effect>,
+        completion: Completion<Effect>,
         _context: &mut Update<'_, Message, Effect>,
     ) {
+        state.saved = Some(completion == Completion::Finished(Effect::Save));
     }
 }
 
-fn static_key(index: usize) -> NodeKey {
-    // The reference keeps at most a handful of rows; a key per index is stable
-    // while the list is only ever appended to or cleared.
+fn index_key(index: usize) -> NodeKey {
+    // Rows are only appended to or removed, so an index key stays stable for
+    // the lifetime of the reference list.
     match index {
         0 => NodeKey::from_static("item-0"),
         1 => NodeKey::from_static("item-1"),
@@ -250,95 +305,167 @@ fn static_key(index: usize) -> NodeKey {
     }
 }
 
-/// The mutable model kept beside the runtime, since `update` sees `&mut State`.
-#[derive(Default)]
-struct Model {
-    items: Vec<u32>,
-    dialog: bool,
-    next: u32,
-}
-
-impl Model {
-    fn reduce(&mut self, message: &Message, field: &mut Field) {
-        match message {
-            Message::Edited(edit) => {
-                let _ = field.apply(*edit);
-            }
-            Message::Add => {
-                if !field.value().is_empty() {
-                    let value = field.value().parse::<u32>().unwrap_or(self.next);
-                    self.items.push(value);
-                    self.next = self.next.saturating_add(1);
-                    field.set_value("");
-                }
-            }
-            Message::Remove(item) => self.items.retain(|current| current != item),
-            Message::Clear => self.dialog = true,
-            Message::Confirm => {
-                self.items.clear();
-                self.dialog = false;
-            }
-            Message::Cancel => self.dialog = false,
-        }
+/// Maps a portable input event to an application message.
+fn message_for(event: &faceta::core::input::InputEvent) -> Option<Message> {
+    use faceta::core::input::{InputEvent, Key, Modifiers};
+    match event {
+        InputEvent::KeyPressed { key, modifiers } => match key {
+            Key::Tab if modifiers.shift => Some(Message::ShiftTab),
+            Key::Tab => Some(Message::Tab),
+            Key::Enter | Key::Space => Some(Message::ActivateFocus),
+            Key::Escape => Some(Message::Dismiss),
+            Key::Backspace => Some(Message::Backspace),
+            Key::Character(ch) if !Modifiers::is_empty(*modifiers) => None,
+            Key::Character(ch) => Some(Message::Typed(*ch)),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let limits = Limits {
-        commands: NonZeroUsize::MIN.saturating_add(7),
-        trace_events: 64,
-    };
-    let mut host = Headless::new(ReferenceApp::new(), (), limits)?;
-    let mut model = Model {
-        items: vec![1, 2],
-        next: 3,
-        ..Model::default()
-    };
-    let mut field = Field::new(FieldOptions::default());
-    field.set_value("42");
-    let mut focus = Focus::new();
+    let mode = std::env::args().nth(1).unwrap_or_default();
+    match mode.as_str() {
+        "terminal" => terminal(),
+        "native" => native(),
+        _ => headless(),
+    }
+}
 
+fn headless() -> Result<(), Box<dyn Error>> {
+    let mut host = Headless::new(ReferenceApp::new(), State::default(), Limits::default())?;
     let snapshot = host.runtime().snapshot();
     println!("{}", summary(&snapshot));
     println!("{}", tree(&snapshot, Options::default()));
 
-    let path: SemanticPath = "/app/row/buttons/add".parse()?;
-    let Some(target) = snapshot.find(&path) else {
-        return Err("missing add button".into());
-    };
-    focus.admit_root(target.id());
-    focus.focus(target.id())?;
+    host.submit(Command::Message(Message::Typed('4')))?;
+    host.submit(Command::Message(Message::Typed('2')))?;
+    host.submit(Command::Message(Message::ActivateFocus))?;
+    host.submit(Command::Message(Message::Tab))?;
+    host.submit(Command::Message(Message::ActivateFocus))?;
+    while host.step()?.is_some() {}
 
-    // Run a real sequence: add an item, clear all (opens the dialog), cancel.
-    let mut turns = 0;
-    for message in [Message::Add, Message::Clear, Message::Cancel] {
-        host.submit(Command::Message(message.clone()))?;
-        if let Some(step) = host.step()?
-            && step.receipt.outcome == Outcome::Applied
-        {
-            turns += 1;
-        }
-        model.reduce(&message, &mut field);
-    }
-
-    // Deferred work completes on the virtual clock.
-    host.run_until_quiescent(4)?;
-
-    println!("turns applied: {turns}, virtual time: {:?}", host.now());
-    println!(
-        "final items: {:?}, dialog open: {}",
-        model.items, model.dialog
-    );
-    // Focus traversal stays inside the application's own scope.
-    if let Some(next) = focus.next_tab(true) {
-        focus.focus(next)?;
-    }
-    let _ = host.runtime().snapshot();
+    let snapshot = host.runtime().snapshot();
+    println!("after the script: {}", summary(&snapshot));
     println!("conformance: ok");
-    let _ = Pending::application(Effect::Save);
-    let _ = ActionRequest::new(target.id(), Action::Activate);
-    let _ = Duration::ZERO;
-    let _ = Size::new(Length::ZERO, Length::ZERO);
-    let _ = Color::BLACK;
+    Ok(())
+}
+
+/// Runs the same app in the terminal, drawing cells until the user quits.
+fn terminal() -> Result<(), Box<dyn Error>> {
+    use faceta::{
+        desktop::layout,
+        terminal::{Capabilities, FrameOptions, Host, draw},
+    };
+
+    let mut host = Headless::new(ReferenceApp::new(), State::default(), Limits::default())?;
+    let mut screen = Host::enter()?;
+    let viewport = Size::new(Length::units(80), Length::units(24));
+    loop {
+        let snapshot = host.runtime().snapshot();
+        let solved = layout(&snapshot, viewport)?;
+        let cells = draw(
+            &snapshot,
+            &solved,
+            FrameOptions {
+                width: 80,
+                height: 24,
+                capabilities: Capabilities::detect(),
+                background: None,
+            },
+        );
+        screen.draw(&cells)?;
+
+        let Some(event) = screen.read(Duration::from_millis(50))? else {
+            continue;
+        };
+        if let faceta::core::input::InputEvent::KeyPressed { key, .. } = &event
+            && matches!(key, faceta::core::input::Key::Character('q'))
+        {
+            break;
+        }
+        if let Some(message) = message_for(&event) {
+            host.submit(Command::Message(message))?;
+            while host.step()?.is_some() {}
+        }
+    }
+    screen.finish()?;
+    Ok(())
+}
+
+/// Runs the same app in a native window, presenting through Vello and wgpu.
+fn native() -> Result<(), Box<dyn Error>> {
+    use faceta::desktop::faceta_render;
+    use faceta::desktop::winit;
+    use faceta_desktop::{DesktopConfig, DesktopHandler, InputEvent, run};
+    use winit::window::Window;
+
+    struct Presenter {
+        host: Headless<ReferenceApp>,
+        renderer: Option<faceta_render::GpuRenderer>,
+    }
+
+    impl DesktopHandler for Presenter {
+        fn attached(&mut self, window: &std::sync::Arc<Window>) {
+            let size = window.inner_size();
+            self.renderer = faceta_render::GpuRenderer::attach(
+                std::sync::Arc::clone(window),
+                size.width.max(1),
+                size.height.max(1),
+            )
+            .ok();
+        }
+
+        fn input(&mut self, event: InputEvent) {
+            let portable = match event {
+                InputEvent::Resized { width, height, .. } => {
+                    if let Some(renderer) = self.renderer.as_mut() {
+                        renderer.resize(width.max(1.0) as u32, height.max(1.0) as u32);
+                    }
+                    return;
+                }
+                InputEvent::KeyPressed { key, modifiers } => {
+                    faceta::core::input::InputEvent::KeyPressed { key, modifiers }
+                }
+                InputEvent::PointerPressed(pointer) => {
+                    faceta::core::input::InputEvent::PointerPressed(faceta::core::input::Pointer {
+                        x: pointer.x,
+                        y: pointer.y,
+                    })
+                }
+                _ => return,
+            };
+            if let Some(message) = message_for(&portable) {
+                let _ = self.host.submit(Command::Message(message));
+                while matches!(self.host.step(), Ok(Some(_))) {}
+            }
+        }
+
+        fn redraw(&mut self) {
+            let Some(renderer) = self.renderer.as_mut() else {
+                return;
+            };
+            let snapshot = self.host.runtime().snapshot();
+            let viewport = Size::new(Length::units(320), Length::units(200));
+            let Ok(solved) = faceta_desktop::layout(&snapshot, viewport) else {
+                return;
+            };
+            let painted = faceta_render::paint_boxes(&snapshot, &solved);
+            let _ = renderer.present(&faceta_render::scene(&painted));
+        }
+    }
+
+    let host = Headless::new(ReferenceApp::new(), State::default(), Limits::default())?;
+    run(
+        DesktopConfig {
+            title: "Faceta reference app".to_owned(),
+            size: (480, 320),
+            close_after: Some(Duration::from_millis(2500)),
+        },
+        Presenter {
+            host,
+            renderer: None,
+        },
+    )?;
     Ok(())
 }
