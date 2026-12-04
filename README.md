@@ -2,7 +2,7 @@
 
 Faceta is a native Rust GUI framework designed for inspection and semantic control. The goal is to define an interface once, run it on GPU desktop or in a terminal, and drive it through the same control API in a desktop session or a headless test.
 
-Faceta is at the repository foundation stage. The workspace has separate crates and builds from source. The UI runtime, presenters, and agent protocol are planned work.
+Faceta's first portable runtime slice runs in a headless host. The sample exercises semantic control lookup, bounded command dispatch, and immutable observations through the public facade. The desktop and terminal presenters and local IPC are planned work.
 
 ## Design
 
@@ -21,9 +21,10 @@ Install [rustup](https://rustup.rs/) and run these commands from the repository 
 cargo check --locked
 cargo xtask verify
 cargo test --locked --workspace --all-features
+cargo run --locked -p faceta --features headless,inspect --example headless_counter
 ```
 
-The [`faceta` crate](crates/faceta/README.md) is the Rust facade. It re-exports the portable API from `faceta-core` and `faceta-widgets`, with opt-in `desktop`, `terminal`, `headless`, and `inspect` features. Each implementation has its own Cargo package. `faceta-render` owns GPU rendering and is reached through the desktop crate.
+The [`faceta` crate](crates/faceta/README.md) is the Rust facade. It re-exports the portable API from `faceta-core`, `faceta-style` and `faceta-layout`, with opt-in `desktop`, `terminal`, `headless`, and `inspect` features. Each implementation has its own Cargo package. `faceta-render` owns GPU rendering and is reached through the desktop crate. Faceta ships no widget catalog: `faceta-style` owns visual values, `faceta-layout` owns spatial intent and solving, and applications compose their own controls from nodes.
 
 The implementation crates are private workspace packages, so the source build is the supported distribution during development. The [release guide](docs/releasing.md) records the registry decision required before the facade can ship to crates.io.
 

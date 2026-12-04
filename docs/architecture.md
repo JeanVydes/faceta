@@ -4,18 +4,19 @@
 
 | Crate | Responsibility | Allowed local runtime dependencies |
 | --- | --- | --- |
-| `faceta` | Public exports and opt-in features | Core and widgets, plus optional desktop, terminal, headless, and inspect |
-| `faceta-core` | Views and reconciliation contracts, retained control tree, stable identity, transactions, semantic actions, and presentation patches | None |
-| `faceta-widgets` | Portable controls, shared interaction behavior, and layout intent | Core |
+| `faceta` | Public exports and opt-in features | Core, style, and layout, plus optional desktop, terminal, headless, and inspect |
+| `faceta-core` | Views and reconciliation contracts, retained node tree, stable identity, transactions, semantic actions, and presentation patches | Style and layout |
+| `faceta-style` | Component-agnostic style vocabulary: direction, alignment, lengths, boxes, colors, borders, and resolved visual style | None |
+| `faceta-layout` | Layout intent (flex, grid, absolute placement), measurement contract, and a portable solver | Style |
 | `faceta-render` | GPU render plans, Vello rasterization, wgpu textures, caches, and damage composition | Core |
-| `faceta-desktop` | winit window host, Taffy layout, Parley text and IME, accessibility adapter, and surface lifecycle | Core, widgets, and render |
-| `faceta-terminal` | Cell layout, keyboard navigation, terminal input and output, and cell-buffer captures | Core and widgets |
-| `faceta-headless` | Virtual clock, deterministic test inputs, and headless host | Core |
+| `faceta-desktop` | winit window host, Parley text and IME, accessibility adapter, and surface lifecycle | Core, style, layout, and render |
+| `faceta-terminal` | Cell layout, keyboard navigation, terminal input and output, and cell-buffer captures | Core, style, and layout |
+| `faceta-headless` | Virtual clock, deterministic test inputs, and headless host | Core, style, and layout |
 | `faceta-inspect` | In-process client, queries, subscriptions, capture routing, and optional local JSON-RPC | Core |
 
 All runtime crates live under `crates/`. `tools/xtask` is private development tooling. The root manifest shares lints, MSRV and workspace dependencies. `cargo xtask verify` enforces the allowed dependency directions. The scaffold declares dependencies the facade already uses. Implementation crates add their edges when they start consuming the shared contracts.
 
-Shared contracts are defined once by their owning domain. Core owns identity, revisions, action contracts, and presentation observations. Widgets owns its portable control declarations and vocabulary. Inspect owns the wire format and converts at its transport boundary when a separate representation is required. Presenters import the original types they consume. The facade re-exports those same types for applications.
+Shared contracts are defined once by their owning domain. Style owns the visual vocabulary and the geometry values every other crate shares. Layout owns spatial intent, measurement, and solving. Core owns identity, revisions, action contracts, node declarations, and presentation observations. Inspect owns the wire format and converts at its transport boundary when a separate representation is required. Presenters import the original types they consume. The facade re-exports those same types for applications. Core knows namespaced semantic role identifiers and action bindings, but no concrete role vocabulary: there are no built-in widgets, and every application or library defines its own roles and composes its own pieces from nodes.
 
 The facade has no default presenter. Each opt-in feature re-exports its corresponding crate. The renderer has a separate crate boundary so offscreen GPU tests can use it without pulling in a window host when implemented. Core remains independent of every presenter, inspect transport, and platform library. Controls depend on core, so any presenter can render the same control intent without depending on another presenter. Extend the graph when a feature requires a new edge.
 

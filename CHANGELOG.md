@@ -2,6 +2,16 @@
 
 ## Unreleased
 
-- Establish the Cargo workspace with a thin Faceta facade and separate core, widgets, GPU renderer, desktop, terminal, headless, and inspection crates.
+- Establish the Cargo workspace with a thin Faceta facade and separate core, style, layout, GPU renderer, desktop, terminal, headless, and inspection crates.
+- Extract the component-agnostic style vocabulary into `faceta-style` and keep `faceta-layout` focused on spatial intent. `Axis` and `Align` now live in style because text and overlays share them. `Node` now carries layout and appearance separately, and `LayoutStyle` adds self alignment and absolute placement. Remove the built-in widget catalog in favor of composition from nodes.
 - Document the portable control model, GPU desktop priority, and headless and terminal milestones.
 - Add CI for crate boundaries and opt-in facade features and a separate release workflow with a registry packaging gate.
+- Add the first portable runtime slice with retained handles, typed commands, semantic lookup, and a deterministic headless host.
+- Retain nodes by `(parent, key, kind)` so keyed reorders keep their handles, and report per-phase dirty flags for semantics, layout, style, and movement.
+- Add portable focus scopes, modal restriction with focus restoration, exclusive pointer and keyboard capture, and tab traversal.
+- Add portable text editing: UTF-8-validated documents and selections, edit commands, bounded undo and redo, and preedit composition separate from confirmed text.
+- Add in-process inspection with resumable cursors, bounded subscriptions that report gaps, grouped tree queries, and replay recordings.
+- Add a versioned JSON-RPC codec, a capability-gated session with retained operation receipts, an in-memory transport, and a Unix local IPC adapter.
+- Add the foundation conformance example, which runs the same logical script in process and over RPC.
+- Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
+- Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

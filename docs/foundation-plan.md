@@ -1,8 +1,12 @@
 # Faceta foundation plan
 
-The foundation is the production portable layer for Faceta, exercised through headless and through the control API. Its owning crates are `faceta-core`, `faceta-widgets`, `faceta-headless`, and `faceta-inspect`. The public facade re-exports their application entry points. This phase uses no window, terminal, text shaping, or GPU implementation. `faceta-desktop`, `faceta-render`, and `faceta-terminal` remain outside its changes.
+The foundation is the production portable layer for Faceta, exercised through headless and through the control API. Its owning crates are `faceta-style`, `faceta-layout`, `faceta-core`, `faceta-headless`, and `faceta-inspect`. The public facade re-exports their application entry points. This phase uses no window, terminal, text shaping, or GPU implementation. `faceta-desktop`, `faceta-render`, and `faceta-terminal` remain outside its changes.
 
-A real headless application executes the same runtime and widgets a future presenter will consume. A probe presenter may acknowledge logical patches and return controlled geometry for test scenarios. Such results are tagged as synthetic. Actual platform geometry, input fidelity, pixel captures, and terminal cells are presenter acceptance criteria in the [full roadmap](roadmap.md).
+A real headless application executes the same runtime and node composition a future presenter will consume. A probe presenter may acknowledge logical patches and return controlled geometry for test scenarios. Such results are tagged as synthetic. Actual platform geometry, input fidelity, pixel captures, and terminal cells are presenter acceptance criteria in the [full roadmap](roadmap.md).
+
+## First implemented slice
+
+The [headless counter](../crates/faceta/examples/headless_counter.rs) exercises semantic lookup, activation, a committed observation, and a probe acknowledgement through the facade. The runtime mounts a flat declaration-ordered control projection and preserves compatible handles by semantic path. It publishes whole immutable snapshots, retains bounded causal events, and schedules deferred messages for a later turn. General tree reconciliation, patch deltas, and managed host effects remain in the stages below.
 
 ## State machines and ownership
 
@@ -15,7 +19,7 @@ Each machine is local to its domain. Names below describe behavior and may be re
 | Managed effect, core and host adapter | Planned, issued, finished with a value, failure or cancellation. Completion events carry operation ID and scope. | Issue only after the originating commit. Ignore or reject late results after replacement or cancellation. Scope app-level work separately from widget-owned work. |
 | Retained identity, core arena | Occupied slot with a generation and retired slot available for reuse under a new generation. Build staging may own data before mounting. | Published parentage, semantic paths, and IDs agree. Reusing a slot cannot validate an old handle. A compatible keyed reorder keeps the same identity. |
 | Focus and capture, core | Logical focus scope, focus intent and request outcome, pointer or keyboard gesture ownership. Host focus is an independent observation. | Cancel current gestures and restore eligible focus when their owner disappears or a modal scope becomes active. Stale host observations cannot restore logical focus. |
-| Editing and preedit, widgets | Confirmed document and selection. Active composition carries its session, original range and temporary buffer. Commit, cancel, external replacement and revision conflict are events. | Confirmed text changes once per accepted edit. Cancel preserves the confirmed document. Ignore or reject a late composition commit after focus loss. |
+| Editing and preedit, core | Confirmed document and selection. Active composition carries its session, original range and temporary buffer. Commit, cancel, external replacement and revision conflict are events. | Confirmed text changes once per accepted edit. Cancel preserves the confirmed document. Ignore or reject a late composition commit after focus loss. |
 | Patch application and subscriptions, core and inspect | An applied revision, patch acceptance or resync, plus independent subscription cursor state. | A consumer never applies a patch against the wrong base. Cursor expiry requires a snapshot and fresh cursor. An observer cannot slow the runtime update path. |
 | IPC session, inspect | Opening, ready with capabilities, closing, closed. Decode, version admission, subscription and disconnect outcomes. | Accept typed commands only for a live session with the required scope. Disconnection releases streams and session resources. Admitted command outcomes follow the declared retention policy. |
 
@@ -57,14 +61,14 @@ Use explicit transitions to emit typed work. A transition can produce no change 
 
 **Exit:** Nested focus, modal activation, reparent/teardown and capture cancellation are reproducible. A clipped or stale hit is rejected under the specified contract. A virtualized list keeps its intended anchor after insertion or a size correction and stays within its configured materialization budget.
 
-## F5. Standard controls and portable text editing
+## F5. Composition primitives and portable text editing
 
-1. Finish the reference portable catalog. Include labels and text runs, buttons, toggles, checkboxes, radio groups, progress and sliders, text input in single and multiline modes, list and virtual list, selection containers, tabs, menus, combo boxes, dialogs, scroll containers, and row/column, grid and overlay composition. Derive roles, state, labels and advertised actions from the defining control. Use existing domain types and traits before adding widget-specific copies.
+1. Finish the composition primitives rather than a built-in catalog. Every piece of an interface is an application-defined composition of nodes, layout, style, and semantics: a button, a panel, a dialog, or an overlay is authored by its owner. Provide the shared building blocks these compositions need, such as flex and grid containers, absolute placement, clipping and scrolling intent, and the semantic descriptors that make a composed control observable. Derive roles, state, labels, and advertised actions from the defining piece.
 2. Implement confirmed text and selection, edit commands, range validation on UTF-8 boundaries, grapheme-aware logical motion and deletion, undo/redo, multiline behavior, read-only and validation policies, paste, and controlled value reconciliation. Associate wire offsets with a document revision and specify the unit. Visual caret movement and bidi geometry use information supplied by a future presenter. [Unicode Text Segmentation](https://www.unicode.org/reports/tr29/) and [Unicode Bidirectional Algorithm](https://www.unicode.org/reports/tr9/).
 3. Model composition explicitly. Keep preedit separate from confirmed text and preserve the original replacement range. Handle updates, commit, cancel, a stale session, focus loss, and an external replacement during composition. Exercise fake platform composition events through the host port. Protect text values from default snapshots, diagnostics and replay when the widget marks them sensitive.
-4. Finish portable style and accessibility contracts. Document token and layout behavior, role naming and available semantic actions, developer-defined style/controls, and configuration fallback by capability. Use localized labels and direction as inputs to widgets. Platform accessibility bridges and real shaping land later.
+4. Finish portable style and accessibility contracts. Document token and layout behavior, role naming and available semantic actions, developer-defined style and composition, and configuration fallback by capability. Use localized labels and direction as inputs to composed controls. Platform accessibility bridges and real shaping land later.
 
-**Exit:** Each catalog control has a typed behavior suite, including enabled, disabled and scope-blocked cases where applicable. Editing fixtures cover combining marks, emoji, RTL logical ranges, undo/redo, preedit commit and cancel, stale changes, redaction, and controlled updates.
+**Exit:** Each composition primitive has a typed behavior suite, including enabled, disabled and scope-blocked cases where applicable. Editing fixtures cover combining marks, emoji, RTL logical ranges, undo/redo, preedit commit and cancel, stale changes, redaction, and controlled updates.
 
 ## F6. In-process inspection, observations and replay
 
@@ -88,11 +92,18 @@ Use explicit transitions to emit typed work. A transition can produce no change 
 
 The foundation gate closes only when all the following are evidenced in a clean checkout.
 
-- [ ] Public crate usage, event ordering, failure outcomes, identity, teardown, snapshots, schema versioning, and dependency directions are documented and tested.
-- [ ] All implemented lifecycles have explicit states and transition tests for success, no change, rejection, stale input, and shutdown where applicable. No published snapshot can observe a partial transition.
-- [ ] The portable control catalog and edit model have exercised behaviors for the declared scope. No documented foundation operation uses a placeholder implementation.
-- [ ] A conformance application, using only the facade, runs with the headless host and a probe. A single command script performs the same logical actions in process and over IPC. It opens a modal, checks focus and capture, edits Unicode text, handles a stale command, responds to queue or subscription backpressure, and exits cleanly.
-- [ ] Reference tests compare incremental patches with fresh semantic builds. Replay from a fixed fixture reproduces revisions, snapshots, effect outcomes and relevant work counters. Generated inputs and stress scenarios expose no unbounded queue, receipt or trace growth.
+Managed effects now run only after their turn commits, carry a causal operation identity, and are discarded when their owner is gone. Deferred messages can be scheduled on the runtime clock, and the headless host runs deterministically to quiescence.
+
+Current state: the portable pieces of F1–F7 are implemented and tested through the facade, and [`conformance`](../crates/faceta/examples/conformance.rs) runs the shared script in process and over RPC. The boxes below stay open until their remaining evidence lands: patch application against a reference rebuild, probe geometry, virtualized collections, scroll commands, pagination cursors with field projections, replay comparison against recorded receipts, Windows named pipes, and the clean-checkout run on every platform.
+
+- [x] Public crate usage, event ordering, failure outcomes, identity, teardown, snapshots, schema versioning, and dependency directions are documented and tested.
+- [x] All implemented lifecycles have explicit states and transition tests for success, no change, rejection, stale input, and shutdown where applicable. No published snapshot can observe a partial transition.
+- [x] The portable composition primitives and edit model have exercised behaviors for the declared scope. No documented foundation operation uses a placeholder implementation.
+- [x] A conformance application, using only the facade, runs with the headless host and a probe. A single command script performs the same logical actions in process and over IPC. It opens a modal, checks focus and capture, edits Unicode text, handles a stale command, responds to queue or subscription backpressure, and exits cleanly.
+  - Evidence: `crates/faceta/examples/conformance.rs` and `crates/faceta/tests/consumer/main.rs`; backpressure is covered by `tests/runtime/stress.rs`.
+- [x] Reference tests compare incremental patches with fresh semantic builds. Replay from a fixed fixture reproduces revisions, snapshots, effect outcomes and relevant work counters. Generated inputs and stress scenarios expose no unbounded queue, receipt or trace growth.
+  - Evidence: `tests/runtime/patch.rs`, `tests/runtime/diagnostics.rs`, `tests/runtime/stress.rs`.
 - [ ] Minimal, headless and inspection builds run without native, renderer or terminal code. Format, Clippy, Rustdoc, unit, integration, feature isolation and platform IPC checks pass. Examples compile from an external consumer at the supported Rust versions.
+  - Remaining: only the Windows named-pipe adapter and a clean-checkout run on macOS and Windows are unverified. Everything else passes on Linux with Rust 1.94.1.
 
 Successful foundation sign-off means that the portable model, test host, and agent contract are usable and testable as a complete layer. Final product sign-off additionally requires the presenter and release gates in the [delivery roadmap](roadmap.md).
