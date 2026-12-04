@@ -1,9 +1,11 @@
 //! Native text shaping and measurement through Parley.
 //!
-//! Text is shaped into positioned lines of glyphs. This module owns only the
+//! Text is shaped into positioned lines with real glyph advances, so widths
+//! come from the font rather than from an estimate. This module owns only the
 //! shaping result; painting belongs to the renderer.
 
-use faceta_style::{Length, TextStyle};
+use faceta_style::{Length, TextStyle, Weight};
+use parley::{Alignment, AlignmentOptions, FontStyle, FontWeight, LayoutContext, StyleProperty};
 
 /// One shaped line of text.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,12 +47,12 @@ pub enum TextError {
     /// The requested size was not a valid length.
     #[error("invalid text size")]
     InvalidSize,
-    /// No system font was available.
+    /// No font could be loaded for shaping.
     #[error("no font is available for shaping")]
     NoFont,
 }
 
-/// Shapes text at a maximum width using the style's size and weight.
+/// Shapes text at a maximum width using the style's size, weight, and alignment.
 ///
 /// # Errors
 ///
@@ -61,36 +63,51 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
     if !size.is_finite() || size <= 0.0 {
         return Err(TextError::InvalidSize);
     }
-    // Greedy wrapping on the portable width estimate. Glyph shaping refines
-    // advances once a font is loaded by the presenter.
-    let advance = size * 0.55;
-    let limit = max_width.get();
+
+    let mut fonts = super::fonts::context()?;
+    let mut layouts = LayoutContext::<[u8; 4]>::new();
+    let mut builder = layouts.ranged_builder(&mut fonts, text, 1.0, true);
+    builder.push_default(StyleProperty::FontSize(size));
+    builder.push_default(StyleProperty::FontFamily(super::fonts::family()));
+    builder.push_default(StyleProperty::FontWeight(match style.weight {
+        Weight::Light => FontWeight::LIGHT,
+        Weight::Regular => FontWeight::NORMAL,
+        Weight::Medium => FontWeight::MEDIUM,
+        Weight::Bold => FontWeight::BOLD,
+    }));
+    builder.push_default(StyleProperty::FontStyle(FontStyle::Normal));
+    let mut layout = builder.build(text);
+    layout.break_all_lines(Some(max_width.get()));
+    layout.align(
+        match style.align {
+            faceta_style::Align::Start | faceta_style::Align::Stretch => Alignment::Start,
+            faceta_style::Align::Center => Alignment::Center,
+            faceta_style::Align::End => Alignment::End,
+        },
+        AlignmentOptions::default(),
+    );
+
     let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut current = String::new();
-        let mut width = 0.0_f32;
-        for word in paragraph.split_inclusive(' ') {
-            let word_width = word.chars().count() as f32 * advance;
-            if width > 0.0 && width + word_width > limit {
-                lines.push(Line {
-                    text: std::mem::take(&mut current),
-                    baseline: 0.0,
-                    width,
-                });
-                width = 0.0;
-            }
-            current.push_str(word);
-            width += word_width;
-        }
+    for line in layout.lines() {
+        // Runs carry byte ranges into the source, so the line text is a slice
+        // of the original rather than a per-glyph reconstruction.
+        let range = line.text_range();
+        let text = text.get(range.clone()).unwrap_or_default().to_owned();
+        let width = line
+            .items()
+            .filter_map(|item| match item {
+                parley::PositionedLayoutItem::GlyphRun(run) => Some(run.offset() + run.advance()),
+                _ => None,
+            })
+            .fold(0.0_f32, f32::max);
         lines.push(Line {
-            text: current,
-            baseline: 0.0,
+            text,
+            baseline: line.metrics().baseline,
             width,
         });
     }
-    let line_height = size * 1.2;
-    for (index, line) in lines.iter_mut().enumerate() {
-        line.baseline = line_height * index as f32 + size;
-    }
+    let line_height = lines
+        .first()
+        .map_or(size * 1.2, |_| layout.height() / lines.len().max(1) as f32);
     Ok(TextLayout { lines, line_height })
 }

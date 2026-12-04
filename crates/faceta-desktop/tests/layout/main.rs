@@ -42,12 +42,15 @@ impl Application for App {
 #[test]
 fn shapes_and_wraps_text() -> Result<(), Box<dyn std::error::Error>> {
     let style = TextStyle::new().size(Length::units(10));
-    // At 10 units the advance is 5.5 per character, so 80 units fits about
-    // 14 characters and "hello world" wraps after the first word.
-    let shaped = shape("hello world", &style, Length::units(40))?;
+    // Real font metrics decide the break, so the width is just narrower than
+    // the full line.
+    let full = shape("hello world", &style, Length::units(10_000))?;
+    let full_width = full.size().0;
+    let half = Length::new(full_width / 2.0).map_err(|error| format!("{error:?}"))?;
+    let shaped = shape("hello world", &style, half)?;
     assert!(shaped.lines.len() >= 2, "narrow width must wrap");
     let (width, height) = shaped.size();
-    assert!(width <= 40.0);
+    assert!(width <= full_width / 2.0 + 1.0);
     assert!(height > 0.0);
     Ok(())
 }
@@ -60,5 +63,108 @@ fn lays_out_a_nested_projection() -> Result<(), Box<dyn std::error::Error>> {
     for node in snapshot.nodes() {
         assert!(solved.bounds(node.id()).is_some(), "{:?}", node.path());
     }
+    Ok(())
+}
+
+#[test]
+fn paint_only_changes_reuse_every_layout_box() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::{
+        runtime::{Command, Update},
+        view::Node,
+    };
+    use faceta_desktop::LayoutCache;
+
+    struct Styled;
+    impl Application for Styled {
+        type State = bool;
+        type Message = ();
+        type Effect = ();
+
+        fn view(&self, highlighted: &bool) -> Vec<Node<()>> {
+            let style = if *highlighted {
+                faceta::style::Style::new().background(faceta::style::Color::BLACK)
+            } else {
+                faceta::style::Style::new()
+            };
+            vec![
+                Node::new(NodeKey::from_static("panel")).style(style).child(
+                    Node::new(NodeKey::from_static("label"))
+                        .semantics(Semantics::new(SemanticRole::new("test", "label"), "hello")),
+                ),
+            ]
+        }
+
+        fn update(&self, state: &mut bool, (): (), _: &mut Update<'_, (), ()>) {
+            *state = !*state;
+        }
+    }
+
+    let mut host = Headless::new(Styled, false, Limits::default())?;
+    let viewport = Size::new(Length::units(100), Length::units(100));
+    let mut cache = LayoutCache::new();
+    let first = layout(&host.runtime().snapshot(), viewport)?;
+    cache.store(&host.runtime().snapshot(), viewport, &first);
+
+    host.submit(Command::Message(()))?;
+    host.step()?;
+    let snapshot = host.runtime().snapshot();
+    let second = layout(&snapshot, viewport)?;
+    let work = cache.store(&snapshot, viewport, &second);
+    assert_eq!(work.recomputed, 0, "a paint-only change must not relayout");
+    assert!(work.reused >= 2);
+    Ok(())
+}
+
+#[test]
+fn a_layout_change_invalidates_the_subtree() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::{
+        runtime::{Command, Update},
+        view::Node,
+    };
+    use faceta_desktop::LayoutCache;
+
+    struct Resizing;
+    impl Application for Resizing {
+        type State = bool;
+        type Message = ();
+        type Effect = ();
+
+        fn view(&self, wide: &bool) -> Vec<Node<()>> {
+            let width = if *wide { 50 } else { 10 };
+            vec![
+                Node::new(NodeKey::from_static("panel"))
+                    .layout(LayoutStyle::flex(Axis::Vertical))
+                    .child(
+                        Node::new(NodeKey::from_static("label"))
+                            .layout(LayoutStyle {
+                                size: Size::new(
+                                    Dimension::Length(Length::units(width)),
+                                    Dimension::Length(Length::units(10)),
+                                ),
+                                ..LayoutStyle::default()
+                            })
+                            .semantics(Semantics::new(SemanticRole::new("test", "label"), "x")),
+                    ),
+            ]
+        }
+
+        fn update(&self, state: &mut bool, (): (), _: &mut Update<'_, (), ()>) {
+            *state = !*state;
+        }
+    }
+
+    let mut host = Headless::new(Resizing, false, Limits::default())?;
+    let viewport = Size::new(Length::units(100), Length::units(100));
+    let mut cache = LayoutCache::new();
+    let first = layout(&host.runtime().snapshot(), viewport)?;
+    cache.store(&host.runtime().snapshot(), viewport, &first);
+
+    host.submit(Command::Message(()))?;
+    host.step()?;
+    let snapshot = host.runtime().snapshot();
+    let second = layout(&snapshot, viewport)?;
+    let work = cache.store(&snapshot, viewport, &second);
+    assert_eq!(work.recomputed, 1, "only the resized label is recomputed");
+    assert_eq!(work.reused, 1, "the panel is reused");
     Ok(())
 }

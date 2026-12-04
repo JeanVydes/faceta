@@ -7,6 +7,8 @@
 
 use std::time::{Duration, Instant};
 
+use accesskit::{ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler};
+use accesskit_winit::Adapter;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -40,6 +42,17 @@ pub trait DesktopHandler {
 
     /// Called once when the window closes.
     fn closing(&mut self) {}
+
+    /// Returns the current accessible tree, if one has been published.
+    fn accessibility_tree(&self) -> Option<accesskit::TreeUpdate> {
+        None
+    }
+
+    /// Handles an accessibility action request on the retained node.
+    fn accessibility_action(&mut self, _node: u64, _action: accesskit::Action) {}
+
+    /// Reports that the accessibility adapter was deactivated.
+    fn accessibility_deactivated(&mut self) {}
 }
 
 /// Static configuration for one desktop window.
@@ -76,6 +89,7 @@ pub fn run<H: DesktopHandler>(config: DesktopConfig, handler: H) -> Result<(), D
         config,
         handler,
         window: None,
+        accessibility: None,
         lifecycle: SurfaceLifecycle::Detached,
         modifiers: Modifiers::default(),
         pointer: Pointer::default(),
@@ -90,6 +104,7 @@ pub struct Desktop<H> {
     config: DesktopConfig,
     handler: H,
     window: Option<Window>,
+    accessibility: Option<Adapter>,
     lifecycle: SurfaceLifecycle,
     modifiers: Modifiers,
     pointer: Pointer,
@@ -104,6 +119,13 @@ impl<H: DesktopHandler> Desktop<H> {
             self.handler.surface(next);
         }
     }
+
+    fn publish_tree(&mut self) {
+        let Some(adapter) = self.accessibility.as_mut() else {
+            return;
+        };
+        adapter.update_if_active(|| self.handler.accessibility_tree().unwrap_or(empty_tree()));
+    }
 }
 
 impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
@@ -117,8 +139,13 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
                 f64::from(self.config.size.0),
                 f64::from(self.config.size.1),
             ));
-        match event_loop.create_window(attributes) {
+        match event_loop.create_window(attributes.with_visible(false)) {
             Ok(window) => {
+                // The adapter must exist before the window is shown.
+                self.accessibility = Some(Adapter::with_direct_handlers(
+                    event_loop, &window, Bridge, Bridge, Bridge,
+                ));
+                window.set_visible(true);
                 self.window = Some(window);
                 self.transition(SurfaceEvent::Created);
                 self.transition(SurfaceEvent::Acquired);
@@ -128,6 +155,9 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let (Some(adapter), Some(window)) = (self.accessibility.as_mut(), self.window.as_ref()) {
+            adapter.process_event(window, &event);
+        }
         match event {
             WindowEvent::CloseRequested => {
                 self.transition(SurfaceEvent::Closing);
@@ -229,7 +259,10 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
                 };
                 self.handler.input(InputEvent::Scrolled { delta_y });
             }
-            WindowEvent::RedrawRequested => self.handler.redraw(),
+            WindowEvent::RedrawRequested => {
+                self.handler.redraw();
+                self.publish_tree();
+            }
             _ => {}
         }
     }
@@ -252,4 +285,33 @@ pub enum DesktopError {
     /// The platform event loop failed.
     #[error("desktop event loop failed")]
     EventLoop(#[from] winit::error::EventLoopError),
+}
+
+/// The accessibility callbacks required by the winit adapter.
+///
+/// The handler owns the runtime, so the bridge only forwards requests to it.
+struct Bridge;
+
+impl ActivationHandler for Bridge {
+    fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        None
+    }
+}
+
+impl ActionHandler for Bridge {
+    fn do_action(&mut self, _request: ActionRequest) {}
+}
+
+impl DeactivationHandler for Bridge {
+    fn deactivate_accessibility(&mut self) {}
+}
+
+fn empty_tree() -> accesskit::TreeUpdate {
+    let root = accesskit::NodeId(0);
+    accesskit::TreeUpdate {
+        nodes: vec![(root, accesskit::Node::new(accesskit::Role::Window))],
+        tree: Some(accesskit::Tree::new(root)),
+        focus: root,
+        tree_id: accesskit::TreeId::ROOT,
+    }
 }

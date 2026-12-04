@@ -18,6 +18,9 @@ pub enum MeasureError {
     /// Text shaping failed for a leaf.
     #[error(transparent)]
     Text(#[from] TextError),
+    /// A layout item referred to a node that is not in the snapshot.
+    #[error("layout referred to an unknown node")]
+    MissingNode,
 }
 
 /// Solves the layout of every node in a snapshot.
@@ -41,9 +44,7 @@ pub fn layout(
     let lookup: std::collections::HashMap<NodeId, &NodeSnapshot> =
         nodes.iter().map(|node| (node.id(), node)).collect();
     solve(items, viewport, |id, measure| {
-        let node = lookup
-            .get(&id)
-            .ok_or(MeasureError::Text(TextError::NoFont))?;
+        let node = lookup.get(&id).ok_or(MeasureError::MissingNode)?;
         measure_node(node, measure)
     })
 }

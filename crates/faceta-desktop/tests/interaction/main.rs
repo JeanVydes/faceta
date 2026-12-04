@@ -141,6 +141,25 @@ fn a_disabled_or_cancelled_composition_inserts_nothing() {
 }
 
 #[test]
+fn accesskit_update_has_one_root_and_keeps_redaction() -> Result<(), Box<dyn std::error::Error>> {
+    let host = Headless::new(App, (), Limits::default())?;
+    let update = faceta_desktop::tree_update(&host.runtime().snapshot());
+    let root = update.tree.as_ref().ok_or("missing tree")?.root;
+    assert_eq!(update.focus, root);
+    assert_eq!(update.tree_id, accesskit::TreeId::ROOT);
+    assert_eq!(update.nodes.first().map(|(id, _)| *id), Some(root));
+    let names: Vec<_> = update
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| node.label())
+        .collect();
+    assert!(names.contains(&"Press"));
+    assert!(names.contains(&"[redacted]"));
+    assert!(!names.contains(&"1234"));
+    Ok(())
+}
+
+#[test]
 fn accessible_projection_redacts_sensitive_names() -> Result<(), Box<dyn std::error::Error>> {
     let host = Headless::new(App, (), Limits::default())?;
     let snapshot = host.runtime().snapshot();

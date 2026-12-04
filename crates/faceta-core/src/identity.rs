@@ -34,6 +34,23 @@ impl NodeId {
     }
 }
 
+impl NodeId {
+    /// A stable numeric identity derived from the runtime, slot and generation.
+    ///
+    /// It is only meaningful within one process and is used at boundaries that
+    /// require an integer, such as accessibility trees.
+    pub fn accesskit_id(self) -> u64 {
+        // Reserve zero for a synthetic root.
+        self.runtime
+            .get()
+            .wrapping_mul(1_000_003)
+            .wrapping_add(self.slot as u64)
+            .wrapping_mul(31)
+            .wrapping_add(self.generation)
+            .wrapping_add(1)
+    }
+}
+
 /// The process-local identity of a running application.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RuntimeId(u64);

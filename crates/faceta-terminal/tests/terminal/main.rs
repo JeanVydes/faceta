@@ -134,3 +134,37 @@ fn diff_reports_only_changed_rows() {
 
     assert!(diff(&after, &after).is_empty());
 }
+
+#[test]
+fn ansi_output_is_proportional_to_the_diff() {
+    use faceta_terminal::{Capabilities, Cells, diff, encode};
+
+    let blank = Cells::new(10, 2);
+    let mut next = blank.clone();
+    next.write(0, 0, "hi");
+
+    let changed = diff(&blank, &next);
+    let encoded = encode(&next, &changed, Capabilities::FULL);
+    // One cursor move plus the two changed cells, no full-screen redraw.
+    assert!(encoded.starts_with("\u{1b}[1;1H"));
+    assert!(encoded.contains("hi"));
+    assert_eq!(encoded.matches("\u{1b}[1;1H").count(), 1);
+
+    let unchanged = encode(&next, &diff(&next, &next), Capabilities::FULL);
+    assert!(unchanged.is_empty());
+}
+
+#[test]
+fn background_colors_are_emitted_only_when_supported() {
+    use faceta_style::Color;
+    use faceta_terminal::{Capabilities, Cell, Cells, diff, encode};
+
+    let blank = Cells::new(2, 1);
+    let mut next = blank.clone();
+    next.set(0, 0, Cell::new("x").on(Color::rgb(1, 2, 3)));
+    let changed = diff(&blank, &next);
+    let full = encode(&next, &changed, Capabilities::FULL);
+    assert!(full.contains("48;2;1;2;3"));
+    let plain = encode(&next, &changed, Capabilities::PLAIN);
+    assert!(!plain.contains("48;2;"));
+}

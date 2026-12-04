@@ -7,17 +7,20 @@
 
 mod accessibility;
 mod dispatch;
+mod fonts;
 mod ime;
 mod input;
+mod invalidation;
 mod layout;
 mod presenter;
 mod surface;
 mod text;
 
-pub use accessibility::{Element, project};
+pub use accessibility::{Element, project, tree_update};
 pub use dispatch::{Dispatch, EditIntent, Intent, Source, from_input, tab};
 pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
+pub use invalidation::{LayoutCache, LayoutWork};
 pub use layout::{MeasureError, layout, origin};
 pub use presenter::{Desktop, DesktopConfig, DesktopError, DesktopHandler, run};
 pub use surface::{SurfaceError, SurfaceEvent, SurfaceLifecycle};

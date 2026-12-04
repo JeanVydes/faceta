@@ -1,14 +1,10 @@
-//! Accessible tree projection for platform bridges.
+//! Platform accessibility projection.
 //!
 //! The projection is a plain description of roles, names, states, and actions
-//! that a bridge such as AccessKit can translate. Keeping it independent of
-//! the bridge makes it testable without a native accessibility server.
+//! that a bridge translates. Keeping it independent of the bridge makes it
+//! testable without a native accessibility server.
 
-use faceta_core::{
-    identity::NodeId,
-    runtime::Snapshot,
-    view::{Action, NodeSnapshot},
-};
+use faceta_core::{identity::NodeId, runtime::Snapshot, view::Action, view::NodeSnapshot};
 
 /// One accessible element derived from a retained node.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,4 +48,65 @@ fn element(node: &NodeSnapshot) -> Option<Element> {
         actions: semantics.actions().to_vec(),
         sensitive: semantics.is_sensitive(),
     })
+}
+
+/// Turns a projection into an AccessKit tree update.
+///
+/// A synthetic root groups every element, because AccessKit needs exactly one
+/// root and Faceta allows several roots in one projection.
+pub fn tree_update(snapshot: &Snapshot) -> accesskit::TreeUpdate {
+    use accesskit::{Node, NodeId as AxId, Role, Tree, TreeUpdate};
+
+    let elements = project(snapshot);
+    let root = AxId(0);
+    let mut nodes = Vec::with_capacity(elements.len() + 1);
+    let mut root_node = Node::new(Role::Window);
+    root_node.set_label("Faceta");
+
+    let mut children = Vec::new();
+    for element in &elements {
+        let id = AxId(element.node.accesskit_id());
+        let mut node = Node::new(role(&element.role));
+        node.set_label(element.name.clone());
+        if !element.enabled {
+            node.set_disabled();
+        }
+        if element.actions.contains(&Action::Activate) {
+            node.add_action(accesskit::Action::Click);
+        }
+        let parent = element
+            .parent
+            .map_or(root, |parent| AxId(parent.accesskit_id()));
+        node.set_bounds(accesskit::Rect::default());
+        nodes.push((id, node));
+        if parent == root {
+            children.push(id);
+        } else if let Some((_, parent_node)) =
+            nodes.iter_mut().find(|(candidate, _)| *candidate == parent)
+        {
+            parent_node.push_child(id);
+        } else {
+            children.push(id);
+        }
+    }
+    root_node.set_children(children);
+    nodes.insert(0, (root, root_node));
+
+    TreeUpdate {
+        nodes,
+        tree: Some(Tree::new(root)),
+        focus: root,
+        tree_id: accesskit::TreeId::ROOT,
+    }
+}
+
+fn role(name: &str) -> accesskit::Role {
+    match name.rsplit('.').next().unwrap_or(name) {
+        "button" => accesskit::Role::Button,
+        "dialog" => accesskit::Role::Dialog,
+        "field" | "text_field" => accesskit::Role::TextInput,
+        "label" => accesskit::Role::Label,
+        "panel" => accesskit::Role::GenericContainer,
+        _ => accesskit::Role::Unknown,
+    }
 }

@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+crossterm = "0.29.0"
 faceta-core.workspace = true
 faceta-style.workspace = true
 unicode-segmentation = "1.13.3"

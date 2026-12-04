@@ -20,5 +20,7 @@
 - Add the terminal presenter: cell layout with wide and combining graphemes, capability-based style degradation, input decoding, measurable output diffs, and a snapshot projection.
 - Move the portable input vocabulary into core so desktop and terminal share it.
 - Record the platform matrix, add RPC compatibility fixtures, and add a baseline turn benchmark.
+- Shape text with Parley using explicitly registered fonts, and project the accessible tree into an AccessKit update wired into the winit host.
+- Add dependency-aware layout reuse, which reports zero recomputation for a paint-only change, and the interactive terminal host with ANSI output proportional to its diff.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

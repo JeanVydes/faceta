@@ -6,12 +6,14 @@
 
 mod capability;
 mod cells;
+mod host;
 mod input;
 mod output;
 mod presenter;
 
 pub use capability::{Capabilities, ResolvedStyle, resolve};
 pub use cells::{Cell, Cells};
+pub use host::{Host, encode};
 pub use input::{TerminalKey, decode};
 pub use output::{Diff, RowChange, diff};
 pub use presenter::{FrameOptions, draw};

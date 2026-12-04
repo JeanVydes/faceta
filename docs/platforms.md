@@ -20,9 +20,9 @@ This matrix records what has actually been verified for Faceta 1.0. A row is onl
 | Window and surface lifecycle | Yes (winit) | Not applicable | No |
 | Normalized input | Yes | Yes | Injected |
 | Native layout | Yes (Taffy) | Cell grid | Reference solver |
-| Text shaping | Greedy reference | Cell widths | None |
+| Text shaping | Parley with registered fonts | Cell widths | None |
 | GPU rasterization | Vello | Not applicable | Offscreen Vello |
-| Accessibility | Projection | Not applicable | Projection |
+| Accessibility | Projection + AccessKit adapter | Not applicable | Projection |
 | IME | Composition state | Composition state | Simulated |
 | Capture | Pixels | Cells | Pixels |
 
