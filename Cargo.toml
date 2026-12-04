@@ -25,6 +25,7 @@ faceta-headless = { path = "crates/faceta-headless" }
 faceta-inspect = { path = "crates/faceta-inspect" }
 faceta-terminal = { path = "crates/faceta-terminal" }
 faceta-layout = { path = "crates/faceta-layout" }
+faceta-icon = { path = "crates/faceta-icon" }
 faceta-style = { path = "crates/faceta-style" }
 thiserror = "2"
 

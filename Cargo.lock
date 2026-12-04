@@ -841,6 +841,7 @@ dependencies = [
  "faceta-core",
  "faceta-desktop",
  "faceta-headless",
+ "faceta-icon",
  "faceta-inspect",
  "faceta-layout",
  "faceta-style",
@@ -878,6 +879,14 @@ version = "0.0.0"
 dependencies = [
  "faceta-core",
  "faceta-layout",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "faceta-icon"
+version = "0.0.0"
+dependencies = [
+ "faceta-style",
  "thiserror 2.0.21",
 ]
 
@@ -924,7 +933,9 @@ version = "0.0.0"
 dependencies = [
  "crossterm",
  "faceta-core",
+ "faceta-layout",
  "faceta-style",
+ "thiserror 2.0.21",
  "unicode-segmentation",
  "unicode-width",
 ]

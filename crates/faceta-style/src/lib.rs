@@ -17,5 +17,5 @@ pub use animation::{Animated, Easing, Lerp};
 pub use direction::{Align, Axis};
 pub use geometry::{Insets, Length, LengthError, Size};
 pub use theme::{ColorToken, StateStyle, Theme, VisualState};
-pub use typography::{TextStyle, Weight};
+pub use typography::{TextStyle, Weight, Wrap};
 pub use visual::{Border, Color, OpacityError, Style};

@@ -117,8 +117,26 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
             Weight::Bold => FontWeight::BOLD,
         }));
         builder.push_default(StyleProperty::FontStyle(FontStyle::Normal));
+        // Wrap behavior follows the CSS families the style names.
+        builder.push_default(StyleProperty::TextWrapMode(match style.wrap {
+            faceta_style::Wrap::Word
+            | faceta_style::Wrap::BreakWord
+            | faceta_style::Wrap::Anywhere
+            | faceta_style::Wrap::Pre => parley::TextWrapMode::Wrap,
+            faceta_style::Wrap::None | faceta_style::Wrap::PreNoWrap => {
+                parley::TextWrapMode::NoWrap
+            }
+            // The enum is non_exhaustive: a future mode wraps by default.
+            _ => parley::TextWrapMode::Wrap,
+        }));
+        builder.push_default(StyleProperty::OverflowWrap(match style.wrap {
+            faceta_style::Wrap::BreakWord => parley::OverflowWrap::BreakWord,
+            faceta_style::Wrap::Anywhere => parley::OverflowWrap::Anywhere,
+            _ => parley::OverflowWrap::Normal,
+        }));
         let mut layout = builder.build(text);
-        layout.break_all_lines(Some(max_width.get()));
+        let limit = style.wrap.wraps().then_some(max_width.get());
+        layout.break_all_lines(limit);
         layout.align(
             match style.align {
                 faceta_style::Align::Start | faceta_style::Align::Stretch => Alignment::Start,
@@ -166,14 +184,18 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
                     if font.is_none() {
                         font = Some(source.font().clone());
                     }
+                    // Glyph offsets are relative to their cluster, so the
+                    // cluster's advance is accumulated to place each one.
+                    let mut pen = 0.0_f32;
                     for cluster in source.clusters() {
                         for glyph in cluster.glyphs() {
                             glyphs.push(ShapedGlyph {
                                 id: u16::try_from(glyph.id).unwrap_or(u16::MAX),
-                                x: origin + glyph.x,
+                                x: origin + pen + glyph.x,
                                 y: baseline + glyph.y,
                             });
                         }
+                        pen += cluster.advance();
                     }
                 }
             }

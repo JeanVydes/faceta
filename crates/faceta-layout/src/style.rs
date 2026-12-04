@@ -188,6 +188,54 @@ impl LayoutStyle {
         self
     }
 
+    /// Stacks children in rows that share the container's height.
+    ///
+    /// Each child lands in one equal row track, so content never overlaps and
+    /// the rows fill the container instead of collapsing to their text.
+    pub fn rows(count: usize) -> Self {
+        let grid = Grid {
+            rows: std::iter::repeat_n(
+                Track::Fraction(NonZeroU16::new(1).unwrap_or(NonZeroU16::MIN)),
+                count,
+            )
+            .collect(),
+            ..Grid::default()
+        };
+        Self {
+            flow: Flow::Grid(grid),
+            ..Self::default()
+        }
+    }
+
+    /// Stacks children in content-sized rows without stretching them.
+    ///
+    /// Unlike [`LayoutStyle::auto_rows`], items keep their own height and
+    /// align to the start of their row.
+    pub fn stack(count: usize) -> Self {
+        let grid = Grid {
+            rows: std::iter::repeat_n(Track::Auto, count).collect(),
+            ..Grid::default()
+        };
+        Self {
+            flow: Flow::Grid(grid),
+            ..Self::default()
+        }
+    }
+
+    /// Stacks children in rows sized from their content.
+    ///
+    /// Use this when each row should be as tall as its text needs.
+    pub fn auto_rows(count: usize) -> Self {
+        let grid = Grid {
+            rows: std::iter::repeat_n(Track::Auto, count).collect(),
+            ..Grid::default()
+        };
+        Self {
+            flow: Flow::Grid(grid),
+            ..Self::default()
+        }
+    }
+
     /// Sets this box's cross-axis alignment within its parent line.
     pub fn align_self(mut self, align: Align) -> Self {
         self.align_self = Some(align);

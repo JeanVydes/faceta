@@ -73,6 +73,34 @@ impl<M> Node<M> {
         self
     }
 
+    /// Changes the message type of this node and its whole subtree.
+    ///
+    /// This is how a component with its own message type composes into a
+    /// parent: every action binding is wrapped with `map`.
+    pub fn map_message<N, F>(self, map: F) -> Node<N>
+    where
+        F: Fn(M) -> N + Clone + 'static,
+        M: 'static,
+    {
+        Node {
+            key: self.key,
+            kind: self.kind,
+            properties: Properties {
+                layout: self.properties.layout,
+                style: self.properties.style,
+                semantics: self
+                    .properties
+                    .semantics
+                    .map(|semantics| semantics.map_message(map.clone())),
+            },
+            children: self
+                .children
+                .into_iter()
+                .map(|child| child.map_message(map.clone()))
+                .collect(),
+        }
+    }
+
     /// Returns how many direct children the node has.
     pub fn child_count(&self) -> usize {
         self.children.len()

@@ -69,6 +69,36 @@ impl<M> Semantics<M> {
         self
     }
 
+    /// Rebuilds the bindings with a different message type.
+    ///
+    /// Each factory is wrapped so the parent sees the mapped message, which
+    /// lets a child component with its own message type compose into a
+    /// parent's tree.
+    pub(super) fn map_message<N, F>(self, map: F) -> Semantics<N>
+    where
+        F: Fn(M) -> N + Clone + 'static,
+        M: 'static,
+    {
+        Semantics {
+            role: self.role,
+            name: self.name,
+            enabled: self.enabled,
+            sensitive: self.sensitive,
+            bindings: self
+                .bindings
+                .into_iter()
+                .map(|binding| {
+                    let map = map.clone();
+                    let message = binding.message;
+                    Binding {
+                        action: binding.action,
+                        message: Box::new(move || map(message())),
+                    }
+                })
+                .collect(),
+        }
+    }
+
     pub(super) fn snapshot(&self) -> SemanticSnapshot {
         let actions: Vec<Action> = self
             .bindings

@@ -94,6 +94,8 @@ pub struct Style {
     pub corner_radius: Insets<Length>,
     /// Layer opacity in the inclusive range `0.0..=1.0`.
     pub opacity: f32,
+    /// Typography for text inside the box, or inherited when absent.
+    pub text: Option<super::TextStyle>,
 }
 
 impl Style {
@@ -103,6 +105,12 @@ impl Style {
             opacity: 1.0,
             ..Self::default()
         }
+    }
+
+    /// Sets the typography of text inside the box.
+    pub fn text(mut self, text: super::TextStyle) -> Self {
+        self.text = Some(text);
+        self
     }
 
     /// Sets the background fill.

@@ -27,6 +27,7 @@ inspect = ["dep:faceta-inspect"]
 [dependencies]
 faceta-core.workspace = true
 faceta-layout.workspace = true
+faceta-icon.workspace = true
 faceta-style.workspace = true
 faceta-desktop = { workspace = true, optional = true }
 faceta-terminal = { workspace = true, optional = true }
@@ -43,7 +44,8 @@ required-features = ["headless", "inspect"]
 
 [[example]]
 name = "reference_app"
-required-features = ["headless", "terminal", "inspect", "desktop"]
+path = "examples/reference/main.rs"
+required-features = ["headless", "inspect", "desktop"]
 
 [[test]]
 name = "consumer"

@@ -1,0 +1,15 @@
+[package]
+name = "faceta-icon"
+version = "0.0.0"
+description = "Icon definitions and lookup for Faceta, with no built-in catalog."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+faceta-style.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

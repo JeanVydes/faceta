@@ -6,6 +6,51 @@
 
 use super::{Align, Color, Length};
 
+/// How text wraps when it exceeds its box, mirroring the CSS `white-space`,
+/// `overflow-wrap`, and `word-break` families.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Wrap {
+    /// Wrap at word boundaries and keep a word intact if it fits.
+    /// This is CSS `white-space: normal; overflow-wrap: normal`.
+    #[default]
+    Word,
+    /// Never wrap; text may overflow its box.
+    /// CSS `white-space: nowrap`.
+    None,
+    /// Wrap at word boundaries, and break a too-long word anywhere.
+    /// CSS `overflow-wrap: break-word`.
+    BreakWord,
+    /// Break anywhere, even mid-word, as soon as a line is full.
+    /// CSS `overflow-wrap: anywhere`.
+    Anywhere,
+    /// Preserve spaces and newlines and wrap only on explicit breaks.
+    /// CSS `white-space: pre-wrap`.
+    Pre,
+    /// Preserve spaces and newlines without wrapping.
+    /// CSS `white-space: pre`.
+    PreNoWrap,
+}
+
+impl Wrap {
+    /// Whether the shaper may wrap at soft break opportunities.
+    pub const fn wraps(self) -> bool {
+        matches!(
+            self,
+            Self::Word | Self::BreakWord | Self::Anywhere | Self::Pre
+        )
+    }
+
+    /// Whether runs of whitespace collapse into one space.
+    ///
+    /// `Pre` and `PreNoWrap` preserve whitespace, but the current shaping
+    /// path always collapses it; the flag is exposed for callers that render
+    /// preserved text themselves.
+    pub const fn collapses(self) -> bool {
+        !matches!(self, Self::Pre | Self::PreNoWrap)
+    }
+}
+
 /// A relative text size in logical units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextStyle {
@@ -19,6 +64,8 @@ pub struct TextStyle {
     pub color: Option<Color>,
     /// Extra spacing between lines in logical units.
     pub line_gap: Length,
+    /// Line-breaking behavior.
+    pub wrap: Wrap,
 }
 
 /// The thickness of glyph strokes.
@@ -68,6 +115,12 @@ impl TextStyle {
     /// Sets the extra line spacing.
     pub fn line_gap(mut self, gap: Length) -> Self {
         self.line_gap = gap;
+        self
+    }
+
+    /// Sets the line-breaking behavior.
+    pub fn wrap(mut self, wrap: Wrap) -> Self {
+        self.wrap = wrap;
         self
     }
 }

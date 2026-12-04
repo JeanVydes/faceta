@@ -52,9 +52,12 @@ pub fn layout(
 /// Measures one leaf from its accessible name and declared layout.
 fn measure_node(node: &NodeSnapshot, measure: Measure) -> Result<Size<Length>, MeasureError> {
     let text = node.semantics().map_or("", |semantics| semantics.name());
-    let style = TextStyle::new()
-        .size(Length::units(14))
-        .color(faceta_style::Color::BLACK);
+    // Measure with the typography the node declares, so wrapped text and the
+    // solved box agree.
+    let style = node
+        .style()
+        .text
+        .unwrap_or_else(|| TextStyle::new().size(Length::units(14)));
     let available = match measure.available.width {
         faceta_layout::Available::Definite(width) => width,
         faceta_layout::Available::MinContent | faceta_layout::Available::MaxContent => 10_000.0,

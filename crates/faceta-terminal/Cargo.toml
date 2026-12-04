@@ -10,7 +10,9 @@ publish = false
 [dependencies]
 crossterm = "0.29.0"
 faceta-core.workspace = true
+faceta-layout = { workspace = true, features = ["engine"] }
 faceta-style.workspace = true
+thiserror.workspace = true
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.0"
 
