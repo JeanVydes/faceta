@@ -44,6 +44,8 @@
 - Size implicit grid columns as `minmax(0, 1fr)`, so long text can no longer overflow a fixed-width container.
 - Extend the style vocabulary with font slant, underline and strikethrough decorations, optional font family, and border styles (solid, dashed, dotted, double).
 - Add a streaming text example: chunks arrive one at a time and the reply box grows with its content on every frame.
+- Render rich text spans per span, measure the same content the presenter draws, and route pointer interaction into the published snapshot.
+- Add SVG icon parsing with a bounded subset parser, arc-aware path geometry, and a reference chat workspace that mirrors its HTML source.
 - Redraw after every handled window event, and shape text at its node's width instead of a fixed one.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

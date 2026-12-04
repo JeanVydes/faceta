@@ -42,6 +42,8 @@ pub struct ShapedGlyph {
     pub x: f32,
     /// Vertical origin in layout coordinates.
     pub y: f32,
+    /// Index of the span style that produced this glyph.
+    pub style_index: u16,
 }
 
 impl TextLayout {
@@ -103,13 +105,39 @@ pub enum TextError {
 /// Returns [`TextError::InvalidSize`] when the style's size cannot be
 /// represented as a layout length.
 pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLayout, TextError> {
-    let size = style.size.unwrap_or(Length::units(14)).get();
+    shape_rich(&[(text.to_owned(), *style)], max_width)
+}
+
+/// Shapes several styled spans as one paragraph.
+///
+/// Each span keeps its own size, weight, slant, decoration, and color while
+/// the whole value wraps as a single line box. The returned glyphs carry the
+/// style index Parley assigned, so a painter can color them span by span.
+///
+/// # Errors
+///
+/// Returns [`TextError::InvalidSize`] when any span's size is invalid.
+pub fn shape_rich(
+    spans: &[(String, TextStyle)],
+    max_width: Length,
+) -> Result<TextLayout, TextError> {
+    let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
+    let first = spans.first().map(|(_, style)| *style).unwrap_or_default();
+    let size = first.size.unwrap_or(Length::units(14)).get();
+    for (_, style) in spans {
+        let size = style.size.unwrap_or(Length::units(14)).get();
+        if !size.is_finite() || size <= 0.0 {
+            return Err(TextError::InvalidSize);
+        }
+    }
     if !size.is_finite() || size <= 0.0 {
         return Err(TextError::InvalidSize);
     }
+    let style = &first;
+    let text_ref: &str = &text;
 
     super::fonts::with_context(|fonts, layouts| {
-        let mut builder = layouts.ranged_builder(fonts, text, 1.0, true);
+        let mut builder = layouts.ranged_builder(fonts, text_ref, 1.0, true);
         builder.push_default(StyleProperty::FontSize(size));
         builder.push_default(StyleProperty::FontFamily(super::fonts::family()));
         builder.push_default(StyleProperty::FontWeight(match style.weight {
@@ -132,6 +160,51 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
         if let Some(family) = style.family {
             builder.push_default(StyleProperty::FontFamily(parley::FontFamily::named(family)));
         }
+        // Per-span overrides. The range is in bytes of the concatenated text.
+        let mut offset = 0;
+        for (span, span_style) in spans {
+            let range = offset..offset + span.len();
+            offset = range.end;
+            if span.is_empty() {
+                continue;
+            }
+            let span_size = span_style.size.unwrap_or(Length::units(14)).get();
+            builder.push(StyleProperty::FontSize(span_size), range.clone());
+            builder.push(
+                StyleProperty::FontWeight(match span_style.weight {
+                    Weight::Light => FontWeight::LIGHT,
+                    Weight::Regular => FontWeight::NORMAL,
+                    Weight::Medium => FontWeight::MEDIUM,
+                    Weight::Bold => FontWeight::BOLD,
+                }),
+                range.clone(),
+            );
+            builder.push(
+                StyleProperty::FontStyle(match span_style.style {
+                    faceta_style::FontStyle::Normal => ParleyFontStyle::Normal,
+                    faceta_style::FontStyle::Italic => ParleyFontStyle::Italic,
+                    faceta_style::FontStyle::Oblique => ParleyFontStyle::Oblique(None),
+                }),
+                range.clone(),
+            );
+            builder.push(
+                StyleProperty::Underline(span_style.decoration.underlines()),
+                range.clone(),
+            );
+            builder.push(
+                StyleProperty::Strikethrough(span_style.decoration.strikes()),
+                range.clone(),
+            );
+            if let Some(color) = span_style.color {
+                builder.push(StyleProperty::Brush(color_brush(color)), range.clone());
+            }
+            if let Some(family) = span_style.family {
+                builder.push(
+                    StyleProperty::FontFamily(parley::FontFamily::named(family)),
+                    range.clone(),
+                );
+            }
+        }
         // Wrap behavior follows the CSS families the style names.
         builder.push_default(StyleProperty::TextWrapMode(match style.wrap {
             faceta_style::Wrap::Word
@@ -149,7 +222,7 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
             faceta_style::Wrap::Anywhere => parley::OverflowWrap::Anywhere,
             _ => parley::OverflowWrap::Normal,
         }));
-        let mut layout = builder.build(text);
+        let mut layout = builder.build(text_ref);
         let limit = style.wrap.wraps().then_some(max_width.get());
         layout.break_all_lines(limit);
         layout.align(
@@ -166,7 +239,7 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
             // Runs carry byte ranges into the source, so the line text is a slice
             // of the original rather than a per-glyph reconstruction.
             let range = line.text_range();
-            let text = text.get(range.clone()).unwrap_or_default().to_owned();
+            let text = text_ref.get(range.clone()).unwrap_or_default().to_owned();
             let width = line
                 .items()
                 .filter_map(|item| match item {
@@ -208,6 +281,7 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
                                 id: u16::try_from(glyph.id).unwrap_or(u16::MAX),
                                 x: origin + pen + glyph.x,
                                 y: baseline + glyph.y,
+                                style_index: glyph.style_index,
                             });
                         }
                         pen += cluster.advance();
@@ -260,4 +334,9 @@ pub fn caret(
             height: (geometry.y1 - geometry.y0) as f32,
         }
     })
+}
+
+/// Encodes a Faceta color as Parley's default brush type.
+pub fn color_brush(color: faceta_style::Color) -> [u8; 4] {
+    [color.red(), color.green(), color.blue(), color.alpha()]
 }

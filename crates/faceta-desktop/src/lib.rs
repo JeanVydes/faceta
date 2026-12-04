@@ -35,5 +35,7 @@ pub use router::{Emitted, HitArea, Router, extent, topmost};
 pub use scroll::ScrollBar;
 pub use surface::{SurfaceError, SurfaceEvent, SurfaceLifecycle};
 pub use text::CaretRect as ImeArea;
-pub use text::{CaretRect, Line, TextError, TextLayout, caret, shape};
+pub use text::{
+    CaretRect, Line, ShapedGlyph, TextError, TextLayout, caret, color_brush, shape, shape_rich,
+};
 pub use winit;

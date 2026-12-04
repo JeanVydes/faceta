@@ -17,13 +17,18 @@
 
 use std::{error::Error, time::Duration};
 
+mod icons;
+mod markdown;
+mod palette;
 mod widgets;
 
+use faceta::style::Weight;
+
+use palette::{ACC, BG, HOVER, LINE, MUTE, PANEL, SIDE, TEXT, USER};
 use widgets::Progress;
 
 use faceta::{
     core::{
-        component::{Component, Context},
         identity::NodeKey,
         runtime::{Application, Command, Completion, Limits, OperationId, Pending, Update},
         text::{Edit, Field, FieldOptions},
@@ -36,69 +41,64 @@ use faceta::{
 };
 
 /// Palette of the reference workspace.
-// The reference is a dark neutral UI: near-black surfaces with white text
-// and one blue accent.
-const BG: Color = Color::rgb(10, 10, 11);
-const SIDEBAR: Color = Color::rgb(12, 12, 13);
-const PANEL: Color = Color::rgb(15, 15, 16);
-const CARD: Color = Color::rgb(31, 31, 33);
-const CODE: Color = Color::rgb(24, 24, 26);
-const TEXT: Color = Color::rgb(237, 237, 240);
-const MUTED: Color = Color::rgb(148, 148, 155);
-const ACCENT: Color = Color::rgb(96, 140, 255);
-
 /// Nodes that can take focus, in tab order.
 const FOCUSABLE: [&str; 2] = ["composer", "send"];
 
 /// One entry in the session sidebar.
 struct SessionEntry {
     title: &'static str,
-    badge: Option<char>,
 }
 
 const SESSIONS: [SessionEntry; 8] = [
     SessionEntry {
         title: "Fix flaky reconnect in the event stream",
-        badge: None,
     },
     SessionEntry {
         title: "Sidebar shows stale session titles",
-        badge: None,
     },
     SessionEntry {
         title: "Migrate config loader to the new format",
-        badge: None,
     },
     SessionEntry {
         title: "Add keyboard shortcuts to the palette",
-        badge: Some('•'),
     },
     SessionEntry {
         title: "Explain the tile cache eviction",
-        badge: Some('•'),
     },
     SessionEntry {
         title: "Fix footnote numbering in exported PDFs",
-        badge: None,
     },
     SessionEntry {
         title: "Retry uploads after a dropped connection",
-        badge: Some('•'),
     },
     SessionEntry {
         title: "Profile scroll jank in long transcripts",
-        badge: None,
     },
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Message {
+    /// Toggles the model menu.
+    ToggleModel,
+    /// Toggles the theme menu.
+    ToggleTheme,
+    /// Chooses a model by name.
+    ChooseModel(&'static str),
+    /// Chooses a theme by name.
+    ChooseTheme(&'static str),
+    /// An edit command for the composer.
+    Edit(faceta::core::text::Edit),
+    /// The pointer entered or left a node.
+    Hover(Option<faceta::core::identity::NodeId>),
+    /// A press started or ended on a node.
+    Press(Option<faceta::core::identity::NodeId>),
+    /// Focus moved to a node.
+    Focus(Option<faceta::core::identity::NodeId>),
     /// One chunk of the streamed assistant reply.
     Chunk(&'static str),
     /// Starts streaming the reply.
     Stream,
     Typed(char),
-    Backspace,
     Tab,
     ShiftTab,
     Send,
@@ -120,11 +120,33 @@ const CHUNKS: [&str; 5] = [
     "Treating 25s of silence as failure fixes it.",
 ];
 
+/// The models the header menu offers.
+const MODELS: [&str; 3] = ["Claude Sonnet", "Claude Opus", "Claude Haiku"];
+
+/// The themes the header menu offers.
+const THEMES: [&str; 4] = ["System", "Light", "Dark", "Sunset"];
+
 struct State {
+    /// Whether the model menu is open.
+    model_menu: bool,
+    /// Whether the theme menu is open.
+    theme_menu: bool,
+    /// Selected model name.
+    model: &'static str,
+    /// Selected theme name.
+    theme: &'static str,
+    /// Session index under the pointer.
+    hovered_index: Option<usize>,
+    /// Thread scroll offset in logical units.
+    scroll: f32,
+    /// Composer text and caret.
+    composer: Field,
+    hovered: Option<faceta::core::identity::NodeId>,
+    pressed: Option<faceta::core::identity::NodeId>,
+    focused: Option<faceta::core::identity::NodeId>,
     reply: Field,
     /// How many chunks have arrived.
     streamed: usize,
-    composer: Field,
     focus: usize,
     selected: usize,
     sent: Option<bool>,
@@ -133,16 +155,25 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            model_menu: false,
+            theme_menu: false,
+            model: "Claude Sonnet",
+            theme: "System",
+            hovered_index: None,
+            scroll: 0.0,
+            composer: Field::new(FieldOptions {
+                placeholder: "Message Claude".to_owned(),
+                multiline: true,
+                ..FieldOptions::default()
+            }),
+            hovered: None,
+            pressed: None,
+            focused: None,
             reply: Field::new(FieldOptions {
                 multiline: true,
                 ..FieldOptions::default()
             }),
             streamed: 0,
-            composer: Field::new(FieldOptions {
-                placeholder: "Ask anything... \"Fix a TODO in the codebase\"".to_owned(),
-                multiline: true,
-                ..FieldOptions::default()
-            }),
             focus: 0,
             selected: 0,
             sent: None,
@@ -150,49 +181,52 @@ impl Default for State {
     }
 }
 
-struct ReferenceApp;
+struct ReferenceApp {
+    /// Current logical width, reported by the presenter.
+    viewport_width: f32,
+}
 
 impl ReferenceApp {
     fn new() -> Self {
-        Self
+        Self {
+            viewport_width: 1400.0,
+        }
     }
 }
 
-/// A header component with props and no knowledge of the app's state.
-struct Header {
-    text: String,
-    color: Color,
-}
-
-impl Component for Header {
-    type Message = Message;
-
-    fn view(&self, _context: &Context) -> Node<Self::Message> {
-        Node::new(NodeKey::from_static("title"))
-            .kind(NodeKind::new("title"))
-            .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(2)))
-            .style(Style::new().background(self.color))
-            .semantics(Semantics::new(
-                SemanticRole::new("reference", "title"),
-                self.text.clone(),
-            ))
-    }
-}
-
-/// Text at a role and size, used for every label in the workspace.
-fn label(key: NodeKey, text: impl Into<String>, color: Color, size: u16) -> Node<Message> {
-    Node::new(key)
-        .kind(NodeKind::new("label"))
-        .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(4)))
-        .style(Style::new().text(TextStyle::new().size(Length::units(size)).color(color)))
-        .semantics(Semantics::new(
-            SemanticRole::new("reference", "label"),
-            text.into(),
-        ))
-}
-
+/// A static node key.
 fn key(segment: &'static str) -> NodeKey {
     NodeKey::from_static(segment)
+}
+
+/// A stable key for a session row by index.
+fn session_key(index: usize) -> NodeKey {
+    match index {
+        0 => NodeKey::from_static("s0"),
+        1 => NodeKey::from_static("s1"),
+        2 => NodeKey::from_static("s2"),
+        3 => NodeKey::from_static("s3"),
+        4 => NodeKey::from_static("s4"),
+        5 => NodeKey::from_static("s5"),
+        6 => NodeKey::from_static("s6"),
+        _ => NodeKey::from_static("s7"),
+    }
+}
+
+/// Wraps parsed markdown blocks in one keyed container.
+fn markdown_container(root: &'static str, blocks: Vec<markdown::Block>) -> Node<Message> {
+    Node::new(NodeKey::from_static(root))
+        .kind(NodeKind::new("markdown"))
+        .layout(
+            LayoutStyle::flex(Axis::Vertical)
+                .size(faceta::layout::Size::new(Dimension::Fill, Dimension::Auto))
+                .gap(Length::units(4)),
+        )
+        .children(
+            markdown::render(&blocks)
+                .into_iter()
+                .map(|node| node.map_message(|()| Message::Dismiss)),
+        )
 }
 
 impl Application for ReferenceApp {
@@ -201,214 +235,381 @@ impl Application for ReferenceApp {
     type Effect = Effect;
 
     fn view(&self, state: &State) -> Vec<Node<Message>> {
-        let context = Context::new();
-        let header = faceta::core::component::render(
-            &Header {
-                text: "lumen / Fix flaky reconnect in the event stream".to_owned(),
-                color: SIDEBAR,
-            },
-            &context,
-        );
-
-        // Sidebar: a brand row, three navigation rows, then the session list.
+        // Measurements follow Chat.html: a 268px sidebar with a right border,
+        // a centered 760px thread, and a composer with a 28px radius.
         let nav = ["Home", "Search sessions", "New session"]
             .into_iter()
             .enumerate()
             .map(|(index, text)| {
-                label(
-                    match index {
-                        0 => key("home"),
-                        1 => key("search"),
-                        _ => key("new"),
-                    },
-                    text,
-                    MUTED,
-                    13,
-                )
+                let node_key = match index {
+                    0 => key("home"),
+                    1 => key("search"),
+                    _ => key("new"),
+                };
+                Node::new(node_key)
+                    .kind(NodeKind::new("nav"))
+                    .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(10)))
+                    .style(Style::new().text(TextStyle::new().size(Length::units(14)).color(TEXT)))
+                    .semantics(Semantics::new(
+                        SemanticRole::new("chat", "nav"),
+                        text.to_owned(),
+                    ))
             });
         let sessions = SESSIONS.iter().enumerate().map(|(index, entry)| {
             let selected = index == state.selected;
-            let badge = entry
-                .badge
-                .map(|badge| badge.to_string())
-                .unwrap_or_default();
-            Node::new(match index {
-                0 => key("s0"),
-                1 => key("s1"),
-                2 => key("s2"),
-                3 => key("s3"),
-                4 => key("s4"),
-                5 => key("s5"),
-                6 => key("s6"),
-                _ => key("s7"),
-            })
-            .kind(NodeKind::new("session"))
-            .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(3)))
-            .style(
-                Style::new()
-                    .background(if selected { CARD } else { SIDEBAR })
-                    .rounded(Length::units(4))
-                    .text(TextStyle::new().size(Length::units(13)).color(if selected {
-                        TEXT
-                    } else {
-                        MUTED
-                    })),
-            )
-            .semantics(
-                Semantics::new(
-                    SemanticRole::new("reference", "session"),
-                    format!("{} {badge}", entry.title),
+            let hovered = state.hovered_index == Some(index);
+            Node::new(session_key(index))
+                .kind(NodeKind::new("session"))
+                .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(4)))
+                .interaction(faceta::core::view::Interaction {
+                    hovered,
+                    ..faceta::core::view::Interaction::REST
+                })
+                .style(
+                    Style::new()
+                        .background(if selected || hovered { HOVER } else { SIDE })
+                        .rounded(Length::units(10))
+                        .text(TextStyle::new().size(Length::units(14)).color(TEXT)),
                 )
-                .bind(Action::Activate, move || Message::Pick(index)),
-            )
+                .semantics(
+                    Semantics::new(SemanticRole::new("chat", "session"), entry.title)
+                        .bind(Action::Activate, move || Message::Pick(index)),
+                )
         });
-        let sidebar_rows = 4 + SESSIONS.len();
+
+        // The sidebar collapses below 760 logical units, like the CSS media
+        // query does for phones.
+        let narrow = self.viewport_width < 760.0;
         let sidebar = Node::new(key("sidebar"))
             .kind(NodeKind::new("sidebar"))
             .layout(
-                LayoutStyle::stack(sidebar_rows)
+                LayoutStyle::flex(Axis::Vertical)
                     .size(faceta::layout::Size::new(
-                        Dimension::Length(Length::units(260)),
+                        Dimension::Length(Length::units(268)),
                         Dimension::Fill,
+                    ))
+                    .padding(Length::units(10))
+                    .gap(Length::units(2)),
+            )
+            .style(
+                Style::new()
+                    .background(SIDE)
+                    .border(faceta::style::Border::all(Length::units(1), LINE)),
+            )
+            .child(
+                Node::new(key("brand"))
+                    .kind(NodeKind::new("brand"))
+                    .style(
+                        Style::new().text(
+                            TextStyle::new()
+                                .size(Length::units(15))
+                                .weight(Weight::Bold)
+                                .color(TEXT),
+                        ),
+                    )
+                    .semantics(Semantics::new(SemanticRole::new("chat", "brand"), "Faceta")),
+            )
+            .children(nav)
+            .child(
+                Node::new(key("group"))
+                    .kind(NodeKind::new("group"))
+                    .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(10)))
+                    .style(
+                        Style::new().text(
+                            TextStyle::new()
+                                .size(Length::units(12))
+                                .weight(Weight::Medium)
+                                .color(MUTE),
+                        ),
+                    )
+                    .semantics(Semantics::new(SemanticRole::new("chat", "group"), "Recent")),
+            )
+            .children(sessions)
+            .child(
+                Node::new(key("me"))
+                    .kind(NodeKind::new("me"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Horizontal)
+                            .padding(Length::units(10))
+                            .gap(Length::units(10)),
+                    )
+                    .style(
+                        Style::new()
+                            .border(faceta::style::Border::all(Length::units(1), LINE))
+                            .text(TextStyle::new().size(Length::units(14)).color(TEXT)),
+                    )
+                    .child(
+                        Node::new(key("avatar"))
+                            .kind(NodeKind::new("avatar"))
+                            .layout(LayoutStyle::flex(Axis::Horizontal).size(
+                                faceta::layout::Size::new(
+                                    Dimension::Length(Length::units(30)),
+                                    Dimension::Length(Length::units(30)),
+                                ),
+                            ))
+                            .style(Style::new().background(ACC).rounded(Length::units(15)))
+                            .semantics(Semantics::new(SemanticRole::new("chat", "avatar"), "Y")),
+                    )
+                    .child(
+                        Progress {
+                            key: key("context"),
+                            value: 0.17,
+                            diameter: Length::units(20),
+                            color: ACC,
+                            label: "Context".to_owned(),
+                        }
+                        .view()
+                        .map_message(|()| Message::Dismiss),
+                    )
+                    .semantics(Semantics::new(SemanticRole::new("chat", "me"), "You")),
+            );
+
+        // The thread is centered at 760px, as `#thread{max-width:760px;margin:0 auto}`.
+        let user_bubble = Node::new(key("user"))
+            .kind(NodeKind::new("bubble"))
+            .layout(
+                LayoutStyle::flex(Axis::Vertical)
+                    .align_self(Align::End)
+                    .size(faceta::layout::Size::new(
+                        Dimension::Length(Length::units(560)),
+                        Dimension::Auto,
                     ))
                     .padding(Length::units(10)),
             )
-            .style(Style::new().background(SIDEBAR))
-            .children(nav)
-            .children(sessions)
-            // The context meter is an app-defined widget, not a built-in.
-            .child(
-                Progress {
-                    key: key("context"),
-                    value: 0.17,
-                    diameter: Length::units(28),
-                    color: ACCENT,
-                    label: "Context".to_owned(),
-                }
-                .view()
-                .map_message(|()| Message::Dismiss),
-            );
-
-        // Conversation column.
-        let conversation = Node::new(key("conversation"))
-            .kind(NodeKind::new("conversation"))
-            .layout(
-                LayoutStyle::stack(6)
-                    .size(faceta::layout::Size::new(Dimension::Fill, Dimension::Fill))
-                    .padding(Length::units(12))
-                    .gap(Length::units(10)),
-            )
-            .style(Style::new().background(PANEL))
-            .child(header)
-            .child(
-                Node::new(key("user-bubble"))
-                    .kind(NodeKind::new("bubble"))
-                    .layout(
-                        LayoutStyle::flex(Axis::Vertical)
-                            .align_self(Align::End)
-                            .size(faceta::layout::Size::new(
-                                Dimension::Length(Length::units(560)),
-                                Dimension::Auto,
-                            ))
-                            .padding(Length::units(6)),
-                    )
-                    .style(
-                        Style::new()
-                            .background(CARD)
-                            .rounded(Length::units(8))
-                            .text(TextStyle::new().size(Length::units(13)).color(TEXT)),
-                    )
-                    .semantics(Semantics::new(
-                        SemanticRole::new("reference", "user"),
-                        "The event stream drops after the laptop sleeps, and the sidebar stops updating until I reload. Can you find out why and fix it?",
-                    )),
-            )
-            .child(label(
-                key("thought"),
-                "Thought for 4s  ›",
-                MUTED,
-                12,
-            ))
-            .child(label(
-                key("intro"),
-                "I'll start with how the client opens the stream and what it does when it goes quiet.",
-                TEXT,
-                13,
-            ))
-            .child(label(key("heading"), "What's happening", TEXT, 15))
-            .child(
-                Node::new(key("reply"))
-                    .kind(NodeKind::new("message"))
-                    .layout(
-                        LayoutStyle::flex(Axis::Vertical)
-                            .size(faceta::layout::Size::new(
-                                Dimension::Length(Length::units(560)),
-                                Dimension::Auto,
-                            ))
-                            .padding(Length::units(6)),
-                    )
-                    .style(
-                        Style::new()
-                            .background(CARD)
-                            .rounded(Length::units(6))
-                            .text(TextStyle::new().size(Length::units(13)).color(TEXT)),
-                    )
-                    .semantics(Semantics::new(
-                        SemanticRole::new("reference", "reply"),
-                        state.reply.display(),
-                    )),
-            )
-            .child(label(
-                key("body"),
-                "The server sends a heartbeat every 10 seconds, but stream.ts only reconnects on an error event. When the machine sleeps, the TCP connection goes half-open: the browser never sees an error, so the client waits forever.",
-                TEXT,
-                13,
-            ));
-
-        // Code block, drawn as its own surface with a monospace-ish tone.
-        let code = Node::new(key("code"))
-            .kind(NodeKind::new("code"))
             .style(
                 Style::new()
-                    .background(CODE)
-                    .rounded(Length::units(6))
-                    .text(TextStyle::new().size(Length::units(12)).color(TEXT)),
+                    .background(USER)
+                    .rounded(Length::units(22))
+                    .text(TextStyle::new().size(Length::units(16)).color(TEXT)),
             )
-            .layout(LayoutStyle::flex(Axis::Vertical).size(faceta::layout::Size::new(
-                Dimension::Fill,
-                Dimension::Length(Length::units(64)),
-            )))
             .semantics(Semantics::new(
-                SemanticRole::new("reference", "code"),
-                "const QUIET_MS = 25_000\n\nfunction watchdog(stream, reconnect) {\n  let timer = setTimeout(fire, QUIET_MS)\n}",
+                SemanticRole::new("chat", "user"),
+                "The event stream drops after the laptop sleeps, and the sidebar stops updating until I reload. Can you find out why and fix it?",
             ));
 
-        // Composer: an editable field plus a send button.
+        let menu_button = |name: &'static str, label: String, open: bool| {
+            Node::new(key(name))
+                .kind(NodeKind::new("button"))
+                .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(7)))
+                .style(
+                    Style::new()
+                        .background(if open { HOVER } else { BG })
+                        .rounded(Length::units(12))
+                        .text(
+                            TextStyle::new()
+                                .size(Length::units(17))
+                                .weight(Weight::Bold)
+                                .color(TEXT),
+                        ),
+                )
+                .semantics(Semantics::new(SemanticRole::new("chat", name), label).bind(
+                    Action::Activate,
+                    move || match name {
+                        "model" => Message::ToggleModel,
+                        _ => Message::ToggleTheme,
+                    },
+                ))
+        };
+        let mut header = Node::new(key("header"))
+            .kind(NodeKind::new("header"))
+            .layout(
+                LayoutStyle::flex(Axis::Horizontal)
+                    .padding(Length::units(10))
+                    .gap(Length::units(6)),
+            )
+            .child(menu_button(
+                "model",
+                state.model.to_owned(),
+                state.model_menu,
+            ))
+            .child(menu_button(
+                "theme",
+                state.theme.to_owned(),
+                state.theme_menu,
+            ));
+        if state.model_menu {
+            let items = MODELS.iter().enumerate().map(|(index, model)| {
+                Node::new(match index {
+                    0 => key("m0"),
+                    1 => key("m1"),
+                    _ => key("m2"),
+                })
+                .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(9)))
+                .style(
+                    Style::new()
+                        .background(if *model == state.model { HOVER } else { PANEL })
+                        .rounded(Length::units(10))
+                        .text(TextStyle::new().size(Length::units(14)).color(TEXT)),
+                )
+                .semantics(
+                    Semantics::new(SemanticRole::new("chat", "model-option"), *model)
+                        .bind(Action::Activate, move || Message::ChooseModel(model)),
+                )
+            });
+            header = header.child(
+                Node::new(key("model-menu"))
+                    .kind(NodeKind::new("menu"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Vertical)
+                            .size(faceta::layout::Size::new(
+                                Dimension::Length(Length::units(220)),
+                                Dimension::Auto,
+                            ))
+                            .padding(Length::units(6))
+                            .gap(Length::units(2)),
+                    )
+                    .style(
+                        Style::new()
+                            .background(PANEL)
+                            .rounded(Length::units(16))
+                            .border(faceta::style::Border::all(Length::units(1), LINE))
+                            .shadow(faceta::style::Shadow::soft(
+                                Length::units(6),
+                                Color::rgba(0, 0, 0, 80),
+                            )),
+                    )
+                    .children(items),
+            );
+        }
+        if state.theme_menu {
+            let items = THEMES.iter().enumerate().map(|(index, theme)| {
+                Node::new(match index {
+                    0 => key("t0"),
+                    1 => key("t1"),
+                    2 => key("t2"),
+                    _ => key("t3"),
+                })
+                .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(9)))
+                .style(
+                    Style::new()
+                        .background(if *theme == state.theme { HOVER } else { PANEL })
+                        .rounded(Length::units(10))
+                        .text(TextStyle::new().size(Length::units(14)).color(TEXT)),
+                )
+                .semantics(
+                    Semantics::new(SemanticRole::new("chat", "theme-option"), *theme)
+                        .bind(Action::Activate, move || Message::ChooseTheme(theme)),
+                )
+            });
+            header = header.child(
+                Node::new(key("theme-menu"))
+                    .kind(NodeKind::new("menu"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Vertical)
+                            .size(faceta::layout::Size::new(
+                                Dimension::Length(Length::units(180)),
+                                Dimension::Auto,
+                            ))
+                            .padding(Length::units(6))
+                            .gap(Length::units(2)),
+                    )
+                    .style(
+                        Style::new()
+                            .background(PANEL)
+                            .rounded(Length::units(16))
+                            .border(faceta::style::Border::all(Length::units(1), LINE))
+                            .shadow(faceta::style::Shadow::soft(
+                                Length::units(6),
+                                Color::rgba(0, 0, 0, 80),
+                            )),
+                    )
+                    .children(items),
+            );
+        }
+
+        let thread = Node::new(key("thread"))
+            .kind(NodeKind::new("thread"))
+            .layout(
+                LayoutStyle::flex(Axis::Vertical)
+                    .size(faceta::layout::Size::new(
+                        Dimension::Length(Length::units(760)),
+                        Dimension::Auto,
+                    ))
+                    .padding(Length::units(12))
+                    .gap(Length::units(14)),
+            )
+            .child(
+                Node::new(key("model-row"))
+                    .kind(NodeKind::new("model-row"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Horizontal)
+                            .padding(Length::units(6))
+                            .gap(Length::units(6)),
+                    )
+                    .style(Style::new().text(
+                        TextStyle::new().size(Length::units(17)).weight(Weight::Bold).color(TEXT),
+                    ))
+                    .semantics(Semantics::new(
+                        SemanticRole::new("chat", "model"),
+                        "Claude Sonnet",
+                    )),
+            )
+            .child(user_bubble)
+            .child(
+                Node::new(key("thought"))
+                    .kind(NodeKind::new("thought"))
+                    .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(2)))
+                    .style(Style::new().text(
+                        TextStyle::new().size(Length::units(14)).color(MUTE),
+                    ))
+                    .semantics(Semantics::new(
+                        SemanticRole::new("chat", "thought"),
+                        "Thought for 4s  ›",
+                    )),
+            )
+            .child(markdown_container(
+                "md-body",
+                markdown::parse(
+                    "I'll start with how the client opens the stream and what it does when it goes quiet.\n\n### What's happening\n\nThe server sends a heartbeat every 10 seconds, but `stream.ts` only reconnects on an **error** event. When the machine sleeps, the TCP connection goes half-open: the browser never sees an error, so the client waits forever.\n\nTwo smaller problems make it worse:\n\n- `backoff.ts` resets its delay on every message\n- the sidebar store ignores `session.updated` before the first fetch\n\n### The fix\n\nTreat silence as failure.\n\n```javascript\nconst QUIET_MS = 25_000\n\nfunction watchdog(stream, reconnect) {\n  let timer = setTimeout(fire, QUIET_MS)\n}\n```",
+                ),
+            ));
+
+        let scroll = Node::new(key("scroll"))
+            .kind(NodeKind::new("scroll"))
+            .layout(
+                LayoutStyle::flex(Axis::Vertical)
+                    .size(faceta::layout::Size::new(Dimension::Fill, Dimension::Fill))
+                    .padding(Length::units(20))
+                    // The thread scrolls inside this viewport.
+                    .scrolling(Size::new(0.0, state.scroll)),
+            )
+            .style(Style::new().background(BG).overflow_hidden())
+            .child(thread);
+
         let composer = Node::new(key("composer"))
             .kind(NodeKind::new("composer"))
             .layout(
                 LayoutStyle::flex(Axis::Vertical)
                     .size(faceta::layout::Size::new(
-                        Dimension::Fill,
-                        Dimension::Length(Length::units(70)),
+                        Dimension::Length(Length::units(760)),
+                        Dimension::Length(Length::units(96)),
                     ))
                     .padding(Length::units(8))
                     .gap(Length::units(4)),
             )
             .style(
                 Style::new()
-                    .background(CARD)
-                    .rounded(Length::units(8))
-                    .text(TextStyle::new().size(Length::units(13)).color(MUTED)),
+                    .background(PANEL)
+                    .rounded(Length::units(28))
+                    .border(faceta::style::Border::all(Length::units(1), LINE)),
             )
             .child(
                 Node::new(key("field"))
                     .kind(NodeKind::new("field"))
-                    .style(Style::new().text(TextStyle::new().size(Length::units(13)).color(TEXT)))
+                    .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(8)))
+                    .interaction(faceta::core::view::Interaction {
+                        focused: true,
+                        ..faceta::core::view::Interaction::REST
+                    })
+                    .style(Style::new().text(TextStyle::new().size(Length::units(16)).color(TEXT)))
                     .semantics(
                         Semantics::new(
-                            SemanticRole::new("reference", "field"),
-                            state.composer.display(),
+                            SemanticRole::new("chat", "field"),
+                            if state.composer.value().is_empty() {
+                                "Message Claude".to_owned()
+                            } else {
+                                state.composer.display()
+                            },
                         )
                         .bind(Action::Change, || Message::Typed('x')),
                     ),
@@ -416,53 +617,61 @@ impl Application for ReferenceApp {
             .child(
                 Node::new(key("send"))
                     .kind(NodeKind::new("button"))
-                    .layout(LayoutStyle::flex(Axis::Horizontal).align_self(Align::End))
+                    .layout(
+                        LayoutStyle::flex(Axis::Horizontal)
+                            .align_self(Align::End)
+                            .size(faceta::layout::Size::new(
+                                Dimension::Length(Length::units(36)),
+                                Dimension::Length(Length::units(36)),
+                            )),
+                    )
                     .style(
                         Style::new()
-                            .background(ACCENT)
-                            .rounded(Length::units(6))
-                            .text(TextStyle::new().size(Length::units(12)).color(Color::WHITE)),
+                            .background(if state.composer.value().is_empty() {
+                                LINE
+                            } else {
+                                TEXT
+                            })
+                            .rounded(Length::units(18)),
                     )
                     .semantics(
-                        Semantics::new(SemanticRole::new("reference", "send"), "Send")
+                        Semantics::new(SemanticRole::new("chat", "send"), "Send")
+                            .enabled(!state.composer.value().is_empty())
                             .bind(Action::Activate, || Message::Send),
                     ),
             );
 
-        let footer = label(
-            key("footer"),
-            format!(
-                "~/code/lumen    Edge: feather    •    Fixture{}",
-                state
-                    .sent
-                    .map(|sent| format!("    sent {sent}"))
-                    .unwrap_or_default()
-            ),
-            MUTED,
-            11,
-        );
+        let composer_row = Node::new(key("composer-row"))
+            .kind(NodeKind::new("composer-row"))
+            .layout(
+                LayoutStyle::flex(Axis::Vertical)
+                    .size(faceta::layout::Size::new(Dimension::Fill, Dimension::Auto))
+                    .padding(Length::units(10))
+                    .gap(Length::units(6)),
+            )
+            .style(Style::new().background(BG))
+            .child(composer)
+            .child(
+                Node::new(key("foot"))
+                    .kind(NodeKind::new("foot"))
+                    .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(8)))
+                    .style(Style::new().text(TextStyle::new().size(Length::units(12)).color(MUTE)))
+                    .semantics(Semantics::new(
+                        SemanticRole::new("chat", "foot"),
+                        "This is a simulated chat. Replies are generated locally and may be wrong.",
+                    )),
+            );
 
         let main = Node::new(key("main"))
             .kind(NodeKind::new("main"))
             .layout(
                 LayoutStyle::flex(Axis::Vertical)
-                    .size(faceta::layout::Size::new(Dimension::Fill, Dimension::Fill))
-                    .padding(Length::units(8))
-                    .gap(Length::units(10)),
-            )
-            .style(Style::new().background(PANEL))
-            .child(conversation)
-            .child(code)
-            .child(composer);
-        // The footer sits under the whole workspace, not beside it.
-        let workspace = Node::new(key("workspace"))
-            .kind(NodeKind::new("workspace"))
-            .layout(
-                LayoutStyle::flex(Axis::Vertical)
                     .size(faceta::layout::Size::new(Dimension::Fill, Dimension::Fill)),
             )
-            .child(main)
-            .child(footer);
+            .style(Style::new().background(BG))
+            .child(header)
+            .child(scroll)
+            .child(composer_row);
 
         vec![
             Node::new(key("app"))
@@ -472,8 +681,8 @@ impl Application for ReferenceApp {
                         .size(faceta::layout::Size::new(Dimension::Fill, Dimension::Fill)),
                 )
                 .style(Style::new().background(BG))
-                .child(sidebar)
-                .child(workspace),
+                .children(if narrow { Vec::new() } else { vec![sidebar] })
+                .child(main),
         ]
     }
 
@@ -484,6 +693,28 @@ impl Application for ReferenceApp {
         context: &mut Update<'_, Message, Effect>,
     ) {
         match message {
+            Message::ToggleModel => {
+                state.model_menu = !state.model_menu;
+                state.theme_menu = false;
+            }
+            Message::ToggleTheme => {
+                state.theme_menu = !state.theme_menu;
+                state.model_menu = false;
+            }
+            Message::ChooseModel(model) => {
+                state.model = model;
+                state.model_menu = false;
+            }
+            Message::ChooseTheme(theme) => {
+                state.theme = theme;
+                state.theme_menu = false;
+            }
+            Message::Edit(edit) => {
+                let _ = state.composer.apply(edit);
+            }
+            Message::Hover(target) => state.hovered = target,
+            Message::Press(target) => state.pressed = target,
+            Message::Focus(target) => state.focused = target,
             Message::Stream => {
                 if state.streamed < CHUNKS.len()
                     && let Some(chunk) = CHUNKS.get(state.streamed)
@@ -506,12 +737,14 @@ impl Application for ReferenceApp {
             Message::Typed(ch) => {
                 let _ = state.composer.apply(Edit::Insert(ch));
             }
-            Message::Backspace => {
-                let _ = state.composer.apply(Edit::Backspace);
+            Message::Tab => {
+                state.focus = (state.focus + 1) % FOCUSABLE.len();
+                state.focused = None;
+                state.hovered = state.focused;
             }
-            Message::Tab => state.focus = (state.focus + 1) % FOCUSABLE.len(),
             Message::ShiftTab => {
-                state.focus = (state.focus + FOCUSABLE.len() - 1) % FOCUSABLE.len()
+                state.focus = (state.focus + FOCUSABLE.len() - 1) % FOCUSABLE.len();
+                state.focused = None;
             }
             Message::Send => {
                 if context.plan(Pending::application(Effect::Send)).is_err() {
@@ -544,7 +777,16 @@ fn message_for(event: &faceta::core::input::InputEvent) -> Option<Message> {
             Key::Tab => Some(Message::Tab),
             Key::Enter => Some(Message::Send),
             Key::Escape => Some(Message::Dismiss),
-            Key::Backspace => Some(Message::Backspace),
+            Key::Backspace => Some(Message::Edit(faceta::core::text::Edit::Backspace)),
+            Key::Delete => Some(Message::Edit(faceta::core::text::Edit::Delete)),
+            Key::Home => Some(Message::Edit(faceta::core::text::Edit::Home)),
+            Key::End => Some(Message::Edit(faceta::core::text::Edit::End)),
+            Key::Arrow(faceta::core::input::Direction::Backward) => {
+                Some(Message::Edit(faceta::core::text::Edit::Left))
+            }
+            Key::Arrow(faceta::core::input::Direction::Forward) => {
+                Some(Message::Edit(faceta::core::text::Edit::Right))
+            }
             Key::Character(ch) if !Modifiers::is_empty(*modifiers) => None,
             Key::Character(ch) => Some(Message::Typed(*ch)),
             _ => None,
@@ -591,6 +833,73 @@ fn native() -> Result<(), Box<dyn Error>> {
         size: (u32, u32),
         // Shaping is the expensive part, so it is cached per label.
         shaped: std::collections::BTreeMap<String, faceta::desktop::TextLayout>,
+        // Wall-clock time since the last frame, fed to the runtime clock so
+        // scheduled work (like the streamed reply) can fire.
+        last_frame: std::time::Instant,
+        // Caret offset inside the composer's text.
+        composer_caret: usize,
+        // Icons parsed once from their SVG source.
+        icons: icons::Set,
+        // Pointer and interaction state, routed against the solved boxes.
+        pointer: faceta::core::input::Pointer,
+        router: faceta_desktop::Router,
+        // The interaction each node had in the last frame.
+        interaction: std::collections::BTreeMap<
+            faceta::core::identity::NodeId,
+            faceta::core::view::Interaction,
+        >,
+    }
+
+    impl Presenter {
+        /// Routes pointer events and returns the emitted actions.
+        fn route(
+            &mut self,
+            event: &InputEvent,
+            solved: &faceta::layout::LayoutResult<faceta::core::identity::NodeId>,
+            snapshot: &faceta::core::runtime::Snapshot,
+        ) -> Vec<faceta_desktop::Emitted> {
+            // Paint order is snapshot order, so later nodes are on top.
+            let areas: Vec<faceta_desktop::HitArea> = snapshot
+                .nodes()
+                .iter()
+                .filter_map(|node| {
+                    let bounds = solved.bounds(node.id()).copied()?;
+                    Some(faceta_desktop::HitArea::new(node.id(), bounds))
+                })
+                .collect();
+            let portable = match event {
+                InputEvent::PointerMoved(pointer) => {
+                    self.pointer = *pointer;
+                    faceta::core::input::InputEvent::PointerMoved(*pointer)
+                }
+                InputEvent::PointerPressed(pointer) => {
+                    faceta::core::input::InputEvent::PointerPressed(*pointer)
+                }
+                InputEvent::PointerReleased(pointer) => {
+                    faceta::core::input::InputEvent::PointerReleased(*pointer)
+                }
+                _ => return Vec::new(),
+            };
+            self.router.route(&portable, &areas)
+        }
+
+        /// Records the latest interaction state per node.
+        fn observe(&mut self, snapshot: &faceta::core::runtime::Snapshot) {
+            let hovered = self.router.hovered();
+            let pressed = self.router.pressed();
+            let focused = self.router.focused();
+            for node in snapshot.nodes() {
+                let id = node.id();
+                self.interaction.insert(
+                    id,
+                    faceta::core::view::Interaction {
+                        hovered: hovered == Some(id),
+                        pressed: pressed == Some(id),
+                        focused: focused == Some(id),
+                    },
+                );
+            }
+        }
     }
 
     impl Presenter {
@@ -602,9 +911,6 @@ fn native() -> Result<(), Box<dyn Error>> {
         ) -> Vec<faceta_render::TextRun> {
             let mut runs = Vec::new();
             for node in snapshot.nodes() {
-                let Some(semantics) = node.semantics() else {
-                    continue;
-                };
                 let Some(bounds) = solved.bounds(node.id()).copied() else {
                     continue;
                 };
@@ -613,15 +919,30 @@ fn native() -> Result<(), Box<dyn Error>> {
                     .text
                     .unwrap_or_else(|| TextStyle::new().size(Length::units(14)));
                 let size = style.size.unwrap_or(Length::units(14));
-                let color = style.color.unwrap_or(TEXT);
-                let label = semantics.name().to_owned();
-                // Wrap at the node's own width, not a fixed one, so shaped
-                // lines match the solved box.
+                // Rich text carries its own per-span styles; a plain node
+                // falls back to its accessible name.
+                let spans: Vec<(String, TextStyle)> = match node.content() {
+                    Some(rich) => rich
+                        .spans()
+                        .iter()
+                        .map(|span| (span.text().to_owned(), *span.style()))
+                        .collect(),
+                    None => node
+                        .semantics()
+                        .map(|semantics| (semantics.name().to_owned(), style))
+                        .into_iter()
+                        .collect(),
+                };
+                if spans.iter().all(|(text, _)| text.trim().is_empty()) {
+                    continue;
+                }
+                let plain: String = spans.iter().map(|(text, _)| text.as_str()).collect();
+                // Wrap at the node's own width so shaped lines match the box.
                 let available =
                     Length::new((bounds.size.width.get() - 8.0).max(1.0)).unwrap_or(Length::ZERO);
-                let cache_key = format!("{label}|{}|{color:?}|{}", size.get(), available.get());
+                let cache_key = format!("{plain}|{}|{}", size.get(), available.get());
                 if !self.shaped.contains_key(&cache_key) {
-                    let Ok(shaped) = faceta::desktop::shape(&label, &style, available) else {
+                    let Ok(shaped) = faceta::desktop::shape_rich(&spans, available) else {
                         continue;
                     };
                     self.shaped.insert(cache_key.clone(), shaped);
@@ -632,9 +953,7 @@ fn native() -> Result<(), Box<dyn Error>> {
                 let Some(font) = shaped.font.clone() else {
                     continue;
                 };
-                // Group the shaped glyphs into lines by baseline so each
-                // line keeps its own origin and the run stays one draw call.
-                // (baseline, glyphs) grouped per shaped line.
+                // One run per shaped line, so each line gets its own origin.
                 type GlyphLine = (f32, Vec<(u16, f32, f32)>);
                 let mut lines: Vec<GlyphLine> = Vec::new();
                 for glyph in &shaped.glyphs {
@@ -649,7 +968,7 @@ fn native() -> Result<(), Box<dyn Error>> {
                     runs.push(faceta_render::TextRun {
                         font: font.clone(),
                         size: size.get(),
-                        color,
+                        color: style.color.unwrap_or(TEXT),
                         glyphs,
                         origin: (bounds.x + 4.0, bounds.y + baseline),
                     });
@@ -686,11 +1005,32 @@ fn native() -> Result<(), Box<dyn Error>> {
                 InputEvent::KeyPressed { key, modifiers } => {
                     faceta::core::input::InputEvent::KeyPressed { key, modifiers }
                 }
-                InputEvent::PointerPressed(pointer) => {
-                    faceta::core::input::InputEvent::PointerPressed(faceta::core::input::Pointer {
-                        x: pointer.x,
-                        y: pointer.y,
-                    })
+                InputEvent::PointerMoved(_)
+                | InputEvent::PointerPressed(_)
+                | InputEvent::PointerReleased(_) => {
+                    let snapshot = self.host.runtime().snapshot();
+                    let viewport = Size::new(
+                        Length::new(self.size.0 as f32).unwrap_or(Length::ZERO),
+                        Length::new(self.size.1 as f32).unwrap_or(Length::ZERO),
+                    );
+                    if let Ok(solved) = faceta_desktop::layout(&snapshot, viewport) {
+                        let emitted = self.route(&event, &solved, &snapshot);
+                        // Pointer state drives hover and press; the actions a
+                        // node bound are dispatched separately by the runtime.
+                        let hover = self.router.hovered();
+                        let press = self.router.pressed();
+                        let focus = self.router.focused();
+                        let _ = self.host.submit(Command::Message(Message::Focus(focus)));
+                        let _ = self.host.submit(Command::Message(Message::Hover(hover)));
+                        let _ = self.host.submit(Command::Message(Message::Press(press)));
+                        for action in emitted {
+                            let revision = snapshot.revision();
+                            let request = action.request(revision);
+                            let _ = self.host.submit(Command::Action(request));
+                        }
+                        while matches!(self.host.step(), Ok(Some(_))) {}
+                    }
+                    return;
                 }
                 _ => return,
             };
@@ -704,9 +1044,19 @@ fn native() -> Result<(), Box<dyn Error>> {
             if self.renderer.is_none() {
                 return;
             }
-            // Scheduled work fires as the clock advances; a frame is a tick.
-            while matches!(self.host.step(), Ok(Some(_))) {}
+            // Advance the runtime clock by the elapsed real time, then run
+            // whatever became due. Steps are bounded so a slow frame cannot
+            // lock the loop.
+            let elapsed = self.last_frame.elapsed();
+            self.last_frame = std::time::Instant::now();
+            let _ = self.host.advance_by(elapsed);
+            for _ in 0..64 {
+                if !matches!(self.host.step(), Ok(Some(_))) {
+                    break;
+                }
+            }
             let snapshot = self.host.runtime().snapshot();
+            self.observe(&snapshot);
             // Solve at the real window size so filled boxes match the surface.
             let viewport = Size::new(
                 Length::new(self.size.0 as f32).unwrap_or(Length::ZERO),
@@ -715,7 +1065,83 @@ fn native() -> Result<(), Box<dyn Error>> {
             let Ok(solved) = faceta_desktop::layout(&snapshot, viewport) else {
                 return;
             };
+            // The composer's caret is drawn from the real shaped geometry.
+            let mut caret_shapes = Vec::new();
+            if let Some(field) = snapshot.find(
+                &"/app/workspace/main/composer/field"
+                    .parse()
+                    .unwrap_or_else(|_| faceta::core::identity::SemanticPath::empty()),
+            ) && let Some(bounds) = solved.bounds(field.id()).copied()
+            {
+                let style = field
+                    .style()
+                    .text
+                    .unwrap_or_else(|| TextStyle::new().size(Length::units(13)));
+                let offset = self
+                    .host
+                    .runtime()
+                    .snapshot()
+                    .nodes()
+                    .first()
+                    .map_or(self.composer_caret, |_| self.composer_caret);
+                if let Ok(rect) = faceta::desktop::caret(
+                    field.semantics().map_or("", |semantics| semantics.name()),
+                    &style,
+                    Length::new(bounds.size.width.get()).unwrap_or(Length::ZERO),
+                    offset,
+                ) {
+                    caret_shapes.push(faceta_render::Painted {
+                        node: field.id(),
+                        bounds: faceta_core::view::Bounds {
+                            x: bounds.x + rect.x,
+                            y: bounds.y + rect.y,
+                            size: Size::new(
+                                Length::new(rect.width.max(1.0)).unwrap_or(Length::ZERO),
+                                Length::new(rect.height).unwrap_or(Length::ZERO),
+                            ),
+                        },
+                        background: Some(Color::rgb(237, 237, 240)),
+                        border: None,
+                        radius: faceta::style::Insets::default(),
+                        opacity: 1.0,
+                        shadows: Vec::new(),
+                        gradient: None,
+                        clips: false,
+                    });
+                }
+            }
             let painted = faceta_render::paint_boxes(&snapshot, &solved);
+            // One arc per progress node, drawn from its resolved box, plus
+            // the SVG icons of the sidebar and toolbar.
+            let mut shapes = Vec::new();
+            if let Some(sidebar) = snapshot.find(
+                &"/app/sidebar"
+                    .parse()
+                    .unwrap_or_else(|_| faceta::core::identity::SemanticPath::empty()),
+            ) && let Some(bounds) = solved.bounds(sidebar.id()).copied()
+            {
+                shapes.extend(icons::draw(&self.icons, bounds, icons::ICON_SIZE));
+            }
+            for node in snapshot.nodes() {
+                let is_progress = node
+                    .semantics()
+                    .is_some_and(|semantics| semantics.role().name() == "progress");
+                if !is_progress {
+                    continue;
+                }
+                let Some(bounds) = solved.bounds(node.id()).copied() else {
+                    continue;
+                };
+                let radius = (bounds.size.width.get() / 2.0 - 2.0).max(1.0);
+                let center = (bounds.x + radius + 2.0, bounds.y + radius + 2.0);
+                let arc = faceta::icon::Path::arc(
+                    center,
+                    radius,
+                    -std::f32::consts::FRAC_PI_2,
+                    -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * 0.17,
+                );
+                shapes.push(faceta_render::Shape::from_path(&arc, (0.0, 0.0), ACC, 3.0));
+            }
             let mut scene = faceta_render::scene(&painted);
             let runs = self.text_runs(&snapshot, &solved);
             if std::env::var_os("FACETA_DEBUG").is_some() {
@@ -746,6 +1172,15 @@ fn native() -> Result<(), Box<dyn Error>> {
             for run in runs {
                 faceta_render::draw_text(&mut scene, &run);
             }
+            for shape in &shapes {
+                faceta_render::draw_shape(&mut scene, shape);
+            }
+            // The caret is appended to the painted boxes of this frame.
+            let mut scene = scene;
+            for box_ in &caret_shapes {
+                let single = faceta_render::scene(std::slice::from_ref(box_));
+                scene.append(&single, None);
+            }
             if let Some(renderer) = self.renderer.as_mut() {
                 let _ = renderer.present(&scene);
             }
@@ -765,6 +1200,12 @@ fn native() -> Result<(), Box<dyn Error>> {
             renderer: None,
             size: (1400, 880),
             shaped: std::collections::BTreeMap::new(),
+            last_frame: std::time::Instant::now(),
+            composer_caret: 0,
+            icons: icons::Set::new(),
+            pointer: faceta::core::input::Pointer::default(),
+            router: faceta_desktop::Router::new(),
+            interaction: std::collections::BTreeMap::new(),
         },
     )?;
     Ok(())

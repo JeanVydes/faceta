@@ -18,4 +18,6 @@ pub use direction::{Align, Axis};
 pub use geometry::{Insets, Length, LengthError, Size};
 pub use theme::{ColorToken, StateStyle, Theme, VisualState};
 pub use typography::{Decoration, FontStyle, TextStyle, Weight, Wrap};
-pub use visual::{Border, BorderStyle, Color, OpacityError, Style};
+pub use visual::{
+    Border, BorderStyle, Color, Gradient, GradientKind, OpacityError, Overflow, Shadow, Stop, Style,
+};

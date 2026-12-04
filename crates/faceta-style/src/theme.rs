@@ -196,6 +196,36 @@ impl Theme {
         &self.text
     }
 
+    /// Resolves a node's appearance from its declared style and state.
+    ///
+    /// The declared style is the base. Hover, focus, and press only adjust the
+    /// background and outline, so a node keeps its own colors while gaining
+    /// the standard feedback. Disabled styles win over every other state.
+    pub fn resolve(&self, declared: &super::Style, state: VisualState) -> super::Style {
+        let mut resolved = declared.clone();
+        if state.disabled {
+            resolved.opacity = resolved.opacity.min(0.5);
+            return resolved;
+        }
+        if let Some(background) = declared.background {
+            let adjusted = if state.pressed {
+                background.lerp(self.color(ColorToken::Outline), 0.35)
+            } else if state.hovered {
+                background.lerp(self.color(ColorToken::SurfaceRaised), 0.25)
+            } else {
+                background
+            };
+            resolved.background = Some(adjusted);
+        }
+        if state.focused {
+            resolved.border = Some(super::Border::all(
+                super::Length::units(1),
+                self.color(ColorToken::OnSurface),
+            ));
+        }
+        resolved
+    }
+
     /// Resolves the style of an interactive surface in one state.
     ///
     /// Disabled elements drop to muted content and reduced opacity. Pressed

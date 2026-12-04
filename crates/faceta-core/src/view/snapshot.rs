@@ -52,6 +52,17 @@ impl Dirty {
     }
 }
 
+/// The fields of a snapshot other than its identity and path.
+pub(super) struct Parts {
+    pub(super) parent: Option<NodeId>,
+    pub(super) interaction: Interaction,
+    pub(super) layout: LayoutStyle,
+    pub(super) style: Style,
+    pub(super) content: Option<super::RichText>,
+    pub(super) semantics: Option<SemanticSnapshot>,
+    pub(super) dirty: Dirty,
+}
+
 /// One node in a published snapshot, including intent, appearance and parent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeSnapshot {
@@ -60,28 +71,52 @@ pub struct NodeSnapshot {
     path: SemanticPath,
     layout: LayoutStyle,
     style: Style,
+    content: Option<super::RichText>,
     semantics: Option<SemanticSnapshot>,
     dirty: Dirty,
+    interaction: Interaction,
+}
+
+/// The interaction state of one retained node at a revision.
+///
+/// A presenter derives hover, focus, and press styling from this instead of
+/// each application binding actions for every visual state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Interaction {
+    /// A pointer is over the node.
+    pub hovered: bool,
+    /// The node holds logical focus.
+    pub focused: bool,
+    /// A press started on the node and has not been released.
+    pub pressed: bool,
+}
+
+impl Interaction {
+    /// The neutral resting state.
+    pub const REST: Self = Self {
+        hovered: false,
+        focused: false,
+        pressed: false,
+    };
+
+    /// Reports whether any interaction flag is set.
+    pub const fn is_active(self) -> bool {
+        self.hovered || self.focused || self.pressed
+    }
 }
 
 impl NodeSnapshot {
-    pub(super) fn new(
-        id: NodeId,
-        parent: Option<NodeId>,
-        path: SemanticPath,
-        layout: LayoutStyle,
-        style: Style,
-        semantics: Option<SemanticSnapshot>,
-        dirty: Dirty,
-    ) -> Self {
+    pub(super) fn new(id: NodeId, path: SemanticPath, parts: Parts) -> Self {
         Self {
             id,
-            parent,
+            parent: parts.parent,
             path,
-            layout,
-            style,
-            semantics,
-            dirty,
+            layout: parts.layout,
+            style: parts.style,
+            content: parts.content,
+            semantics: parts.semantics,
+            dirty: parts.dirty,
+            interaction: parts.interaction,
         }
     }
 
@@ -105,9 +140,26 @@ impl NodeSnapshot {
         &self.layout
     }
 
+    /// Returns the interaction state observed for the node.
+    pub fn interaction(&self) -> Interaction {
+        self.interaction
+    }
+
     /// Returns the declared appearance of the node.
     pub fn style(&self) -> &Style {
         &self.style
+    }
+
+    /// Returns rich text content, if the node has any.
+    pub fn content(&self) -> Option<&super::RichText> {
+        self.content.as_ref()
+    }
+
+    /// Returns the plain text of the node, from content or semantics.
+    pub fn text(&self) -> &str {
+        self.semantics
+            .as_ref()
+            .map_or("", |semantics| semantics.name())
     }
 
     /// Returns semantics if the author attached them to this node.
@@ -131,7 +183,9 @@ impl NodeSnapshot {
             && self.path == other.path
             && self.layout == other.layout
             && self.style == other.style
+            && self.content == other.content
             && self.semantics == other.semantics
+            && self.interaction == other.interaction
     }
 }
 

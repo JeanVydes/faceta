@@ -1,4 +1,6 @@
 //! Offscreen rendering: paint list, damage, and captured pixels.
+//!
+//! Each test creates its own GPU device, so they run one at a time.
 
 mod incremental;
 
@@ -166,5 +168,85 @@ fn culling_keeps_only_intersecting_boxes() -> Result<(), Box<dyn std::error::Err
         },
     );
     assert!(offscreen.is_empty(), "nothing intersects a far viewport");
+    Ok(())
+}
+
+#[test]
+fn vector_shapes_are_rasterized() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::icon::Path;
+
+    let host = Headless::new(App, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let viewport = Size::new(Length::units(40), Length::units(40));
+    let solved = layout(&snapshot, viewport)?;
+    let mut renderer = GpuRenderer::new()?;
+
+    // A filled circle in the top-left quadrant.
+    let circle = Path::arc((20.0, 20.0), 15.0, 0.0, std::f32::consts::TAU);
+    let filled = faceta_render::Shape::from_path(&circle, (0.0, 0.0), Color::rgb(0, 128, 255), 0.0);
+    let (plain, _) = renderer.capture(&snapshot, &solved, (40, 40))?;
+    let (with_shape, _) = renderer.capture_scene(&snapshot, &solved, (40, 40), &[], &[filled])?;
+    assert_ne!(plain, with_shape, "drawing a shape must change pixels");
+
+    // The center of the circle takes its color, the corner does not.
+    let center = with_shape.pixel(20, 20).ok_or("missing pixel")?;
+    assert!(center[2] > 200 && center[0] < 60, "{center:?}");
+    let corner = with_shape.pixel(2, 38).ok_or("missing pixel")?;
+    assert_eq!(corner, [255, 255, 255, 255]);
+    Ok(())
+}
+
+#[test]
+fn gradients_with_many_stops_and_any_angle_are_rasterized() -> Result<(), Box<dyn std::error::Error>>
+{
+    use faceta::style::{Gradient, Insets, Stop};
+
+    let host = Headless::new(App, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let viewport = Size::new(Length::units(40), Length::units(40));
+    let solved = layout(&snapshot, viewport)?;
+    let mut renderer = GpuRenderer::new()?;
+
+    // Three stops at a non-trivial angle.
+    let gradient = Gradient::linear(
+        135.0,
+        vec![
+            Stop {
+                at: 0.0,
+                color: Color::rgb(255, 0, 0),
+            },
+            Stop {
+                at: 0.5,
+                color: Color::rgb(0, 255, 0),
+            },
+            Stop {
+                at: 1.0,
+                color: Color::rgb(0, 0, 255),
+            },
+        ],
+    );
+    let painted = faceta_render::Painted {
+        node: snapshot.nodes().first().ok_or("missing node")?.id(),
+        bounds: faceta_core::view::Bounds {
+            x: 0.0,
+            y: 0.0,
+            size: Size::new(Length::units(40), Length::units(40)),
+        },
+        background: None,
+        border: None,
+        radius: Insets::default(),
+        opacity: 1.0,
+        shadows: Vec::new(),
+        gradient: Some(gradient),
+        clips: false,
+    };
+    let (plain, _) = renderer.capture(&snapshot, &solved, (40, 40))?;
+    let (with_gradient, _) =
+        renderer.capture_custom(&snapshot, &solved, (40, 40), &[], &[], &[painted])?;
+    assert_ne!(plain, with_gradient, "a gradient must change pixels");
+    // The two ends of the gradient differ, which proves more than one stop.
+    let corner = with_gradient.pixel(2, 2).ok_or("missing pixel")?;
+    let opposite = with_gradient.pixel(37, 37).ok_or("missing pixel")?;
+    assert_ne!(corner, opposite, "{corner:?} vs {opposite:?}");
     Ok(())
 }

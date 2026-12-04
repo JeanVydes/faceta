@@ -2,14 +2,16 @@
 
 mod collection;
 mod node;
+mod rich;
 mod semantics;
 mod snapshot;
 
 pub use collection::{Scroll, ScrollCommand, VirtualList};
 pub use node::Node;
 pub(crate) use node::Properties;
+pub use rich::{RichText, TextSpan};
 pub use semantics::Semantics;
-pub use snapshot::{Dirty, NodeSnapshot, SemanticSnapshot};
+pub use snapshot::{Dirty, Interaction, NodeSnapshot, SemanticSnapshot};
 
 /// The component type of a node.
 ///

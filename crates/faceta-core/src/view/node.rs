@@ -25,6 +25,8 @@ pub struct Node<M> {
 pub(crate) struct Properties<M> {
     pub(crate) layout: LayoutStyle,
     pub(crate) style: Style,
+    pub(crate) content: Option<super::RichText>,
+    pub(crate) interaction: super::Interaction,
     pub(crate) semantics: Option<Semantics<M>>,
 }
 
@@ -37,6 +39,8 @@ impl<M> Node<M> {
             properties: Properties {
                 layout: LayoutStyle::default(),
                 style: Style::new(),
+                content: None,
+                interaction: super::Interaction::REST,
                 semantics: None,
             },
             children: Vec::new(),
@@ -58,6 +62,24 @@ impl<M> Node<M> {
     /// Sets how the node is painted.
     pub fn style(mut self, style: Style) -> Self {
         self.properties.style = style;
+        self
+    }
+
+    /// Declares the observed interaction state.
+    ///
+    /// A presenter reports hover, focus, and press here, so styling can react
+    /// to them without the application binding an action per state.
+    pub fn interaction(mut self, interaction: super::Interaction) -> Self {
+        self.properties.interaction = interaction;
+        self
+    }
+
+    /// Sets rich text content with per-span styles.
+    ///
+    /// The text is laid out as one box, so a paragraph keeps its wrapping
+    /// while individual words carry their own style.
+    pub fn text(mut self, text: super::RichText) -> Self {
+        self.properties.content = Some(text);
         self
     }
 
@@ -88,6 +110,8 @@ impl<M> Node<M> {
             properties: Properties {
                 layout: self.properties.layout,
                 style: self.properties.style,
+                content: self.properties.content,
+                interaction: self.properties.interaction,
                 semantics: self
                     .properties
                     .semantics
@@ -134,12 +158,16 @@ impl<M> Properties<M> {
     ) -> NodeSnapshot {
         NodeSnapshot::new(
             id,
-            parent,
             path,
-            self.layout.clone(),
-            self.style.clone(),
-            self.semantics.as_ref().map(Semantics::snapshot),
-            dirty,
+            super::snapshot::Parts {
+                parent,
+                interaction: self.interaction,
+                layout: self.layout.clone(),
+                style: self.style.clone(),
+                content: self.content.clone(),
+                semantics: self.semantics.as_ref().map(Semantics::snapshot),
+                dirty,
+            },
         )
     }
 }

@@ -43,34 +43,128 @@ pub fn layout(
     });
     let lookup: std::collections::HashMap<NodeId, &NodeSnapshot> =
         nodes.iter().map(|node| (node.id(), node)).collect();
-    solve(items, viewport, |id, measure| {
+    let solved = solve(items, viewport, |id, measure| {
         let node = lookup.get(&id).ok_or(MeasureError::MissingNode)?;
         measure_node(node, measure)
+    })?;
+    Ok(apply_scroll(nodes, &solved))
+}
+
+/// Shifts the descendants of each scrolling box and clips them to it.
+///
+/// The solver has no notion of scroll, so this runs after it: a child of a
+/// scrolled container is translated by the negated offset and its box is
+/// intersected with the container's padding box.
+fn apply_scroll(nodes: &[NodeSnapshot], solved: &LayoutResult<NodeId>) -> LayoutResult<NodeId> {
+    use std::collections::HashMap;
+
+    let by_id: HashMap<NodeId, &NodeSnapshot> =
+        nodes.iter().map(|node| (node.id(), node)).collect();
+    let mut boxes: HashMap<NodeId, Bounds> =
+        solved.iter().map(|(id, bounds)| (*id, *bounds)).collect();
+
+    for node in nodes {
+        let offset = node.layout().scroll;
+        if offset.width == 0.0 && offset.height == 0.0 {
+            continue;
+        }
+        let Some(container) = boxes.get(&node.id()).copied() else {
+            continue;
+        };
+        let clip = shrink(container, node.layout().padding);
+        for descendant in nodes {
+            if !descends_from(descendant.parent(), node.id(), &by_id) {
+                continue;
+            }
+            if let Some(bounds) = boxes.get_mut(&descendant.id()) {
+                bounds.x -= offset.width;
+                bounds.y -= offset.height;
+                *bounds = intersect(*bounds, clip).unwrap_or(Bounds {
+                    x: clip.x,
+                    y: clip.y,
+                    size: Size::new(Length::ZERO, Length::ZERO),
+                });
+            }
+        }
+    }
+    LayoutResult::from_boxes(boxes)
+}
+
+/// Reports whether `node` is a strict descendant of `ancestor`.
+fn descends_from(
+    mut node: Option<NodeId>,
+    ancestor: NodeId,
+    by_id: &std::collections::HashMap<NodeId, &NodeSnapshot>,
+) -> bool {
+    while let Some(current) = node {
+        if current == ancestor {
+            return true;
+        }
+        node = by_id.get(&current).and_then(|entry| entry.parent());
+    }
+    false
+}
+
+/// Shrinks a box by its padding on each side.
+fn shrink(bounds: Bounds, padding: faceta_style::Insets<Length>) -> Bounds {
+    let horizontal = padding.left.get() + padding.right.get();
+    let vertical = padding.top.get() + padding.bottom.get();
+    Bounds {
+        x: bounds.x + padding.left.get(),
+        y: bounds.y + padding.top.get(),
+        size: Size::new(
+            Length::new((bounds.size.width.get() - horizontal).max(0.0)).unwrap_or(Length::ZERO),
+            Length::new((bounds.size.height.get() - vertical).max(0.0)).unwrap_or(Length::ZERO),
+        ),
+    }
+}
+
+/// Returns the overlapping box, or `None` when the boxes are disjoint.
+fn intersect(a: Bounds, b: Bounds) -> Option<Bounds> {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let right = (a.x + a.size.width.get()).min(b.x + b.size.width.get());
+    let bottom = (a.y + a.size.height.get()).min(b.y + b.size.height.get());
+    if right <= x || bottom <= y {
+        return None;
+    }
+    Some(Bounds {
+        x,
+        y,
+        size: Size::new(Length::new(right - x).ok()?, Length::new(bottom - y).ok()?),
     })
 }
 
 /// Measures one leaf from its accessible name and declared layout.
 fn measure_node(node: &NodeSnapshot, measure: Measure) -> Result<Size<Length>, MeasureError> {
-    let text = node.semantics().map_or("", |semantics| semantics.name());
-    // Measure with the typography the node declares, so wrapped text and the
-    // solved box agree.
+    // Measure the same value the presenter draws: rich text when present,
+    // the accessible name otherwise.
+    let text = match node.content() {
+        Some(rich) => rich.plain(),
+        None => node
+            .semantics()
+            .map_or_else(String::new, |semantics| semantics.name().to_owned()),
+    };
     let style = node
         .style()
         .text
         .unwrap_or_else(|| TextStyle::new().size(Length::units(14)));
+    // Reserve the same horizontal inset the presenter leaves for text, so a
+    // measured line never overflows its box.
+    let inset = 8.0;
     let available = match measure.available.width {
-        faceta_layout::Available::Definite(width) => width,
+        faceta_layout::Available::Definite(width) => (width - inset).max(1.0),
         faceta_layout::Available::MinContent | faceta_layout::Available::MaxContent => 10_000.0,
     };
     let width = Length::new(available).unwrap_or(Length::ZERO);
-    let shaped = shape(text, &style, width)?;
+    let shaped = shape(&text, &style, width)?;
     let (text_width, text_height) = shaped.size();
     Ok(Size::new(
         measure
             .known
             .width
             .and_then(|value| Length::new(value).ok())
-            .unwrap_or_else(|| Length::new(text_width).unwrap_or(Length::ZERO)),
+            .unwrap_or_else(|| Length::new(text_width + inset).unwrap_or(Length::ZERO)),
         measure
             .known
             .height

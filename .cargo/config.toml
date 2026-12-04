@@ -8,3 +8,7 @@ xtask = "run --locked -p faceta-xtask --"
 
 [build]
 jobs = 6
+
+# Render tests each own a GPU device; running them in parallel crashes some drivers.
+[env]
+RUST_TEST_THREADS = "1"

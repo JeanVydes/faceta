@@ -21,6 +21,7 @@ mod patch;
 mod reconcile;
 mod scheduling;
 mod stress;
+mod svg;
 mod text;
 mod theming;
 mod transport;

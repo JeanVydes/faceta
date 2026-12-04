@@ -277,3 +277,110 @@ fn children_never_exceed_a_fixed_width_container() -> Result<(), Box<dyn std::er
     assert!(nested <= parent, "child {nested} exceeds parent {parent}");
     Ok(())
 }
+
+#[test]
+fn rich_spans_keep_their_own_styles() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::style::{Color, TextStyle, Weight};
+
+    let spans = vec![
+        (
+            "plain ".to_owned(),
+            TextStyle::new().size(Length::units(14)),
+        ),
+        (
+            "bold".to_owned(),
+            TextStyle::new()
+                .size(Length::units(14))
+                .weight(Weight::Bold),
+        ),
+        (
+            " code".to_owned(),
+            TextStyle::new()
+                .size(Length::units(12))
+                .color(Color::rgb(200, 0, 0)),
+        ),
+    ];
+    let shaped = faceta_desktop::shape_rich(&spans, Length::units(500))?;
+    assert_eq!(shaped.lines.len(), 1);
+    assert!(!shaped.glyphs.is_empty());
+    // Distinct spans must produce distinct style indices, otherwise the
+    // painter could not color them differently.
+    let indices: std::collections::BTreeSet<_> = shaped
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.style_index)
+        .collect();
+    assert!(indices.len() >= 2, "got {indices:?}");
+    assert_eq!(
+        faceta_desktop::color_brush(Color::rgb(1, 2, 3)),
+        [1, 2, 3, 255]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_scrolled_container_shifts_and_clips_its_children() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::{
+        identity::NodeKey,
+        runtime::{Application, Limits, Update},
+        view::Node,
+    };
+    use faceta_desktop::layout;
+
+    struct Scrolled;
+    impl Application for Scrolled {
+        type State = ();
+        type Message = ();
+        type Effect = ();
+        fn view(&self, (): &()) -> Vec<Node<()>> {
+            let rows = (0..5).map(|index| {
+                let key = match index {
+                    0 => NodeKey::from_static("r0"),
+                    1 => NodeKey::from_static("r1"),
+                    2 => NodeKey::from_static("r2"),
+                    3 => NodeKey::from_static("r3"),
+                    _ => NodeKey::from_static("r4"),
+                };
+                Node::new(key).layout(LayoutStyle {
+                    size: Size::new(Dimension::Fill, Dimension::Length(Length::units(20))),
+                    ..LayoutStyle::default()
+                })
+            });
+            vec![
+                Node::new(NodeKey::from_static("viewport"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Vertical)
+                            .size(Size::new(
+                                Dimension::Length(Length::units(100)),
+                                Dimension::Length(Length::units(40)),
+                            ))
+                            // Scrolled down by one row.
+                            .scrolling(Size::new(0.0, 20.0)),
+                    )
+                    .children(rows),
+            ]
+        }
+        fn update(&self, (): &mut (), (): (), _: &mut Update<'_, (), ()>) {}
+    }
+
+    let host = Headless::new(Scrolled, (), Limits::default())?;
+    let viewport = Size::new(Length::units(400), Length::units(400));
+    let solved = layout(&host.runtime().snapshot(), viewport)?;
+    let snapshot = host.runtime().snapshot();
+    let row = |path: &str| -> Result<faceta::layout::Bounds, Box<dyn std::error::Error>> {
+        let node = snapshot.find(&path.parse()?).ok_or("missing row")?.id();
+        solved
+            .bounds(node)
+            .copied()
+            .ok_or_else(|| "missing bounds".into())
+    };
+
+    // The first row scrolled fully out of view is clipped to zero height.
+    assert_eq!(row("/viewport/r0")?.size.height.get(), 0.0);
+    // The second row is now at the top of the viewport.
+    assert_eq!(row("/viewport/r1")?.y, 0.0);
+    // The last row is partially visible, clipped at the viewport bottom.
+    let last = row("/viewport/r4")?;
+    assert!(last.y + last.size.height.get() <= 40.0, "{last:?}");
+    Ok(())
+}

@@ -16,7 +16,7 @@ use vello::{
     wgpu,
 };
 
-use super::{Capture, Painted, TextRun, paint_boxes};
+use super::{Capture, Painted, Shape, TextRun, paint_boxes};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -292,14 +292,65 @@ impl GpuRenderer {
         size: (u32, u32),
         text: &[TextRun],
     ) -> Result<(Capture, Vec<Painted>), RenderError> {
+        self.capture_scene(snapshot, layout, size, text, &[])
+    }
+
+    /// Paints a projection with text and vector shapes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::ZeroSize`] for an empty target and
+    /// [`RenderError::Init`] when rasterization fails.
+    pub fn capture_scene(
+        &mut self,
+        snapshot: &Snapshot,
+        layout: &LayoutResult<NodeId>,
+        size: (u32, u32),
+        text: &[TextRun],
+        shapes: &[Shape],
+    ) -> Result<(Capture, Vec<Painted>), RenderError> {
+        self.capture_custom(snapshot, layout, size, text, shapes, &[])
+    }
+
+    /// Paints a projection with text, vector shapes, and extra painted boxes.
+    ///
+    /// The extra boxes are appended after the projection, so a test can render
+    /// a style that no node declares yet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::ZeroSize`] for an empty target and
+    /// [`RenderError::Init`] when rasterization fails.
+    pub fn capture_custom(
+        &mut self,
+        snapshot: &Snapshot,
+        layout: &LayoutResult<NodeId>,
+        size: (u32, u32),
+        text: &[TextRun],
+        shapes: &[Shape],
+        extra: &[Painted],
+    ) -> Result<(Capture, Vec<Painted>), RenderError> {
         let (width, height) = size;
         if width == 0 || height == 0 {
             return Err(RenderError::ZeroSize);
         }
-        let painted = paint_boxes(snapshot, layout);
+        let mut painted = paint_boxes(snapshot, layout);
+        painted.extend_from_slice(extra);
         let mut scene = scene(&painted);
+        // Text and shapes are clipped to the innermost box that contains them,
+        // so a long label never spills past its card.
         for run in text {
-            draw_text(&mut scene, run);
+            clipped(
+                &mut scene,
+                &painted,
+                (run.origin.0, run.origin.1),
+                |scene| {
+                    draw_text(scene, run);
+                },
+            );
+        }
+        for shape in shapes {
+            draw_shape(&mut scene, shape);
         }
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("faceta-render target"),
@@ -409,6 +460,9 @@ impl GpuRenderer {
 pub fn scene(painted: &[Painted]) -> Scene {
     let mut scene = Scene::new();
     for box_ in painted {
+        for shadow in &box_.shadows {
+            draw_shadow(&mut scene, box_, *shadow);
+        }
         let rect = Rect::new(
             f64::from(box_.bounds.x),
             f64::from(box_.bounds.y),
@@ -416,7 +470,9 @@ pub fn scene(painted: &[Painted]) -> Scene {
             f64::from(box_.bounds.y) + f64::from(box_.bounds.size.height.get()),
         );
         let radius = f64::from(box_.radius.left.get());
-        if let Some(background) = box_.background {
+        if let Some(gradient) = &box_.gradient {
+            draw_gradient(&mut scene, box_, gradient, radius);
+        } else if let Some(background) = box_.background {
             let brush = brush(background, box_.opacity);
             if radius > 0.0 {
                 scene.fill(
@@ -506,4 +562,195 @@ pub fn draw_text(scene: &mut Scene, run: &TextRun) {
                 y: *y,
             }),
         );
+}
+
+/// Appends one vector shape to a scene.
+pub fn draw_shape(scene: &mut Scene, shape: &Shape) {
+    use vello::kurbo::BezPath;
+
+    let mut path = BezPath::new();
+    let (ox, oy) = (f64::from(shape.origin.0), f64::from(shape.origin.1));
+    for (kind, values) in &shape.commands {
+        match kind {
+            0 => path.move_to((f64::from(values[0]) + ox, f64::from(values[1]) + oy)),
+            1 => path.line_to((f64::from(values[0]) + ox, f64::from(values[1]) + oy)),
+            2 => path.curve_to(
+                (f64::from(values[0]) + ox, f64::from(values[1]) + oy),
+                (f64::from(values[2]) + ox, f64::from(values[3]) + oy),
+                (f64::from(values[4]) + ox, f64::from(values[5]) + oy),
+            ),
+            3 => path.close_path(),
+            _ => {}
+        }
+    }
+    let brush = PenikoColor::from_rgba8(
+        shape.color.red(),
+        shape.color.green(),
+        shape.color.blue(),
+        shape.color.alpha(),
+    );
+    if shape.stroke > 0.0 {
+        scene.stroke(
+            &vello::kurbo::Stroke::new(f64::from(shape.stroke)),
+            Affine::IDENTITY,
+            brush,
+            None,
+            &path,
+        );
+    } else {
+        scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &path);
+    }
+}
+
+/// Runs `body` inside the clip of the smallest painted box containing a point.
+///
+/// When no box contains the point the body still runs unclipped: a label can
+/// legitimately start at its parent's origin.
+fn clipped(
+    scene: &mut Scene,
+    painted: &[Painted],
+    point: (f32, f32),
+    body: impl FnOnce(&mut Scene),
+) {
+    let clip = painted
+        .iter()
+        .filter(|painted| {
+            point.0 >= painted.bounds.x
+                && point.1 >= painted.bounds.y
+                && point.0 <= painted.bounds.x + painted.bounds.size.width.get()
+                && point.1 <= painted.bounds.y + painted.bounds.size.height.get()
+        })
+        .min_by(|a, b| {
+            let area = |p: &Painted| p.bounds.size.width.get() * p.bounds.size.height.get();
+            area(a).total_cmp(&area(b))
+        });
+    if let Some(clip) = clip {
+        let rect = Rect::new(
+            f64::from(clip.bounds.x),
+            f64::from(clip.bounds.y),
+            f64::from(clip.bounds.x + clip.bounds.size.width.get()),
+            f64::from(clip.bounds.y + clip.bounds.size.height.get()),
+        );
+        scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &rect);
+        body(scene);
+        scene.pop_layer();
+    } else {
+        body(scene);
+    }
+}
+
+/// Paints a blurred shadow behind a box.
+fn draw_shadow(scene: &mut Scene, box_: &Painted, shadow: faceta_style::Shadow) {
+    let mut rect = Rect::new(
+        f64::from(box_.bounds.x + shadow.x.get()),
+        f64::from(box_.bounds.y + shadow.y.get()),
+        f64::from(box_.bounds.x + shadow.x.get() + box_.bounds.size.width.get()),
+        f64::from(box_.bounds.y + shadow.y.get() + box_.bounds.size.height.get()),
+    );
+    // A zero-size box still casts a visible shadow from its origin.
+    rect = rect.abs();
+    let color = PenikoColor::from_rgba8(
+        shadow.color.red(),
+        shadow.color.green(),
+        shadow.color.blue(),
+        shadow.color.alpha(),
+    );
+    scene.draw_blurred_rounded_rect(
+        Affine::IDENTITY,
+        rect,
+        color,
+        f64::from(box_.radius.left.get()),
+        f64::from(shadow.blur.get()),
+    );
+}
+
+/// Paints a gradient across a box using a real gradient brush.
+///
+/// The gradient is positioned in the box's own coordinates, so any angle,
+/// stop count, and gradient kind is exact rather than approximated.
+fn draw_gradient(
+    scene: &mut Scene,
+    box_: &Painted,
+    gradient: &faceta_style::Gradient,
+    radius: f64,
+) {
+    use vello::peniko::{
+        ColorStop, ColorStops, Extend, Gradient as PenikoGradient, GradientKind as PenikoKind,
+        LinearGradientPosition, RadialGradientPosition, SweepGradientPosition,
+    };
+
+    let mut stops = ColorStops::new();
+    for stop in &gradient.stops {
+        stops.push(ColorStop {
+            offset: stop.at.clamp(0.0, 1.0),
+            color: PenikoColor::from_rgba8(
+                stop.color.red(),
+                stop.color.green(),
+                stop.color.blue(),
+                stop.color.alpha(),
+            )
+            .into(),
+        });
+    }
+
+    let (x, y) = (box_.bounds.x, box_.bounds.y);
+    let (width, height) = (box_.bounds.size.width.get(), box_.bounds.size.height.get());
+    let kind = match gradient.kind {
+        faceta_style::GradientKind::Linear { angle } => {
+            // A CSS angle: 0 points up, 90 right, 180 down. The gradient line
+            // spans the box, so the projection of the box onto it is the
+            // half-extent along that direction.
+            let radians = angle.to_radians();
+            let (sin, cos) = radians.sin_cos();
+            let half = (width * sin.abs() + height * cos.abs()) / 2.0;
+            let center = (x + width / 2.0, y + height / 2.0);
+            // The CSS angle is clockwise from up, so x grows with sin.
+            let direction = (sin, -cos);
+            PenikoKind::Linear(LinearGradientPosition::new(
+                (center.0 - direction.0 * half, center.1 - direction.1 * half),
+                (center.0 + direction.0 * half, center.1 + direction.1 * half),
+            ))
+        }
+        faceta_style::GradientKind::Radial { cx, cy, radius } => {
+            let center = (x + width * cx, y + height * cy);
+            let extent = width.min(height) * radius.max(0.01);
+            PenikoKind::Radial(RadialGradientPosition::new(center, extent))
+        }
+        faceta_style::GradientKind::Conic { cx, cy, angle } => {
+            let center = (x + width * cx, y + height * cy);
+            PenikoKind::Sweep(SweepGradientPosition::new(
+                center,
+                angle.to_radians(),
+                angle.to_radians() + std::f32::consts::TAU,
+            ))
+        }
+        _ => return,
+    };
+    let brush = PenikoGradient {
+        kind,
+        extend: if gradient.repeating {
+            Extend::Repeat
+        } else {
+            Extend::Pad
+        },
+        stops,
+        ..PenikoGradient::default()
+    };
+    let rect = Rect::new(
+        f64::from(x),
+        f64::from(y),
+        f64::from(x + width),
+        f64::from(y + height),
+    );
+    if radius > 0.0 {
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            &brush,
+            None,
+            &RoundedRect::from_rect(rect, radius),
+        );
+    } else {
+        scene.fill(Fill::NonZero, Affine::IDENTITY, &brush, None, &rect);
+    }
 }

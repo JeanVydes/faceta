@@ -37,12 +37,13 @@ runtime_crates! {
     Style => "faceta-style" [],
     Layout => "faceta-layout" [Style],
     Icon => "faceta-icon" [Style],
-    Render => "faceta-render" [Core, Style],
+    Svg => "faceta-svg" [Icon],
+    Render => "faceta-render" [Core, Style, Icon],
     Desktop => "faceta-desktop" [Core, Style, Layout, Render],
     Terminal => "faceta-terminal" [Core, Style, Layout],
     Headless => "faceta-headless" [Core, Style, Layout],
     Inspect => "faceta-inspect" [Core],
-    Facade => "faceta" [Core, Style, Layout, Icon, Desktop, Terminal, Headless, Inspect],
+    Facade => "faceta" [Core, Style, Layout, Icon, Svg, Desktop, Terminal, Headless, Inspect],
 }
 
 impl RuntimeCrate {

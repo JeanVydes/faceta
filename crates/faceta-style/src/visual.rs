@@ -61,6 +61,204 @@ impl Default for Color {
     }
 }
 
+/// A drop or inset shadow, mirroring CSS `box-shadow`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    /// Horizontal offset, positive to the right.
+    pub x: Length,
+    /// Vertical offset, positive downward.
+    pub y: Length,
+    /// Blur radius.
+    pub blur: Length,
+    /// Spread: grows the shadow before blurring.
+    pub spread: Length,
+    /// Shadow color, usually translucent.
+    pub color: Color,
+    /// Whether the shadow is drawn inside the box.
+    pub inset: bool,
+}
+
+impl Shadow {
+    /// Creates a soft outer shadow with the standard 24-unit blur.
+    pub const fn soft(y: Length, color: Color) -> Self {
+        Self {
+            x: Length::ZERO,
+            y,
+            blur: Length::units(24),
+            spread: Length::ZERO,
+            color,
+            inset: false,
+        }
+    }
+
+    /// Creates a crisp offset shadow.
+    pub const fn hard(x: Length, y: Length, color: Color) -> Self {
+        Self {
+            x,
+            y,
+            blur: Length::ZERO,
+            spread: Length::ZERO,
+            color,
+            inset: false,
+        }
+    }
+
+    /// Sets the blur radius.
+    pub const fn with_blur(mut self, blur: Length) -> Self {
+        self.blur = blur;
+        self
+    }
+
+    /// Sets the spread.
+    pub const fn with_spread(mut self, spread: Length) -> Self {
+        self.spread = spread;
+        self
+    }
+
+    /// Draws the shadow inside the box.
+    pub const fn inset(mut self) -> Self {
+        self.inset = true;
+        self
+    }
+}
+
+/// Evenly spaces stops for a list of colors.
+fn even(colors: &[Color]) -> Vec<Stop> {
+    let last = colors.len().saturating_sub(1).max(1) as f32;
+    colors
+        .iter()
+        .enumerate()
+        .map(|(index, color)| Stop {
+            at: index as f32 / last,
+            color: *color,
+        })
+        .collect()
+}
+
+/// A color stop in a gradient.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stop {
+    /// Position along the gradient in `0.0..=1.0`.
+    pub at: f32,
+    /// Color at that position.
+    pub color: Color,
+}
+
+/// Where a gradient starts and ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum GradientKind {
+    /// Along a line at an angle in degrees: `0` points right, `90` down.
+    Linear {
+        /// Angle in degrees, any value in a full turn.
+        angle: f32,
+    },
+    /// From the center outward.
+    Radial {
+        /// Horizontal center as a fraction of the box.
+        cx: f32,
+        /// Vertical center as a fraction of the box.
+        cy: f32,
+        /// Radius as a fraction of the shorter side.
+        radius: f32,
+    },
+    /// Around the center, starting at twelve o'clock.
+    Conic {
+        /// Horizontal center as a fraction of the box.
+        cx: f32,
+        /// Vertical center as a fraction of the box.
+        cy: f32,
+        /// Angle in degrees where the sweep starts.
+        angle: f32,
+    },
+}
+
+/// A gradient fill with any number of stops.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gradient {
+    /// Shape and direction of the gradient.
+    pub kind: GradientKind,
+    /// Stops in ascending order.
+    pub stops: Vec<Stop>,
+    /// Whether the last color repeats beyond the end.
+    pub repeating: bool,
+}
+
+impl Gradient {
+    /// A linear gradient at an angle.
+    pub fn linear(angle: f32, stops: Vec<Stop>) -> Self {
+        Self {
+            kind: GradientKind::Linear { angle },
+            stops,
+            repeating: false,
+        }
+    }
+
+    /// A radial gradient centered in the box.
+    pub fn radial(cx: f32, cy: f32, radius: f32, stops: Vec<Stop>) -> Self {
+        Self {
+            kind: GradientKind::Radial { cx, cy, radius },
+            stops,
+            repeating: false,
+        }
+    }
+
+    /// A conic gradient around the box center.
+    pub fn conic(angle: f32, stops: Vec<Stop>) -> Self {
+        Self {
+            kind: GradientKind::Conic {
+                cx: 0.5,
+                cy: 0.5,
+                angle,
+            },
+            stops,
+            repeating: false,
+        }
+    }
+
+    /// Builds a linear gradient from evenly spaced colors.
+    pub fn from_colors(angle: f32, colors: &[Color]) -> Self {
+        Self::linear(angle, even(colors))
+    }
+
+    /// Repeats the stop pattern beyond its ends.
+    pub fn repeating(mut self) -> Self {
+        self.repeating = true;
+        self
+    }
+
+    /// Resolves the color at a position along the gradient.
+    pub fn color_at(&self, t: f32) -> Option<Color> {
+        let t = t.clamp(0.0, 1.0);
+        let mut previous = self.stops.first()?;
+        if t <= previous.at {
+            return Some(previous.color);
+        }
+        for next in &self.stops {
+            if t <= next.at {
+                let span = (next.at - previous.at).max(f32::EPSILON);
+                return Some(super::Lerp::lerp(
+                    previous.color,
+                    next.color,
+                    (t - previous.at) / span,
+                ));
+            }
+            previous = next;
+        }
+        Some(previous.color)
+    }
+}
+
+/// Clipping and overflow behavior of a box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Overflow {
+    /// Children may paint outside the box.
+    #[default]
+    Visible,
+    /// Children are clipped to the box, and the box may scroll.
+    Hidden,
+}
+
 /// How a border line is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BorderStyle {
@@ -122,6 +320,14 @@ pub struct Style {
     pub opacity: f32,
     /// Typography for text inside the box, or inherited when absent.
     pub text: Option<super::TextStyle>,
+    /// Shadows painted behind the box, outermost first.
+    ///
+    /// CSS allows a comma-separated list, so several shadows can stack.
+    pub shadows: Vec<Shadow>,
+    /// Gradient fill painted instead of `background`.
+    pub gradient: Option<Gradient>,
+    /// Whether children are clipped.
+    pub overflow: Overflow,
 }
 
 impl Style {
@@ -131,6 +337,24 @@ impl Style {
             opacity: 1.0,
             ..Self::default()
         }
+    }
+
+    /// Adds a shadow behind the box.
+    pub fn shadow(mut self, shadow: Shadow) -> Self {
+        self.shadows.push(shadow);
+        self
+    }
+
+    /// Sets a gradient fill.
+    pub fn gradient(mut self, gradient: Gradient) -> Self {
+        self.gradient = Some(gradient);
+        self
+    }
+
+    /// Clips children to this box.
+    pub fn overflow_hidden(mut self) -> Self {
+        self.overflow = Overflow::Hidden;
+        self
     }
 
     /// Sets the typography of text inside the box.

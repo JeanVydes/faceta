@@ -21,6 +21,9 @@ fn painted(slot: usize, x: f32, color: Color) -> Painted {
         border: None,
         radius: Insets::default(),
         opacity: 1.0,
+        shadows: Vec::new(),
+        gradient: None,
+        clips: false,
     }
 }
 

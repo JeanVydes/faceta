@@ -28,6 +28,7 @@ inspect = ["dep:faceta-inspect"]
 faceta-core.workspace = true
 faceta-layout.workspace = true
 faceta-icon.workspace = true
+faceta-svg.workspace = true
 faceta-style.workspace = true
 faceta-desktop = { workspace = true, optional = true }
 faceta-terminal = { workspace = true, optional = true }

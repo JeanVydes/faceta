@@ -845,6 +845,7 @@ dependencies = [
  "faceta-inspect",
  "faceta-layout",
  "faceta-style",
+ "faceta-svg",
  "faceta-terminal",
 ]
 
@@ -914,6 +915,7 @@ dependencies = [
  "faceta",
  "faceta-core",
  "faceta-desktop",
+ "faceta-icon",
  "faceta-style",
  "parley",
  "pollster",
@@ -926,6 +928,14 @@ dependencies = [
 [[package]]
 name = "faceta-style"
 version = "0.0.0"
+
+[[package]]
+name = "faceta-svg"
+version = "0.0.0"
+dependencies = [
+ "faceta-icon",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "faceta-terminal"

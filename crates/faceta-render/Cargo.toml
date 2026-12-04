@@ -15,6 +15,7 @@ gpu-timing = ["gpu", "dep:wgpu-profiler", "vello/wgpu-profiler"]
 
 [dependencies]
 faceta-core.workspace = true
+faceta-icon.workspace = true
 faceta-style.workspace = true
 thiserror.workspace = true
 parley = { version = "0.11.1", default-features = false, features = ["std"] }

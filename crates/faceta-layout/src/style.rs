@@ -122,6 +122,14 @@ pub struct LayoutStyle {
     pub position: Position,
     /// Offsets from the edges of the containing box for absolute placement.
     pub inset: Insets<Option<Length>>,
+    /// Scroll offset applied to this box's children, in logical units.
+    ///
+    /// Positive values move the content up and left, as a wheel scroll does.
+    pub scroll: Size<f32>,
+    /// Whether children are clipped to this box's padding box.
+    ///
+    /// A scrolling container sets this so its content cannot paint outside.
+    pub clips: bool,
 }
 
 impl Default for LayoutStyle {
@@ -139,6 +147,8 @@ impl Default for LayoutStyle {
             align_self: None,
             position: Position::default(),
             inset: Insets::default(),
+            scroll: Size::new(0.0, 0.0),
+            clips: false,
         }
     }
 }
@@ -234,6 +244,15 @@ impl LayoutStyle {
             flow: Flow::Grid(grid),
             ..Self::default()
         }
+    }
+
+    /// Makes this box a scrolling viewport at an offset.
+    ///
+    /// Children are translated by `offset` and clipped to the box.
+    pub fn scrolling(mut self, offset: Size<f32>) -> Self {
+        self.scroll = offset;
+        self.clips = true;
+        self
     }
 
     /// Sets this box's cross-axis alignment within its parent line.

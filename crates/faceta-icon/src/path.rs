@@ -110,6 +110,41 @@ impl Path {
         builder.build()
     }
 
+    /// Returns a copy whose coordinates are multiplied by `scale`.
+    pub fn commands_scaled(&self, scale: f32) -> Self {
+        let commands = self
+            .commands
+            .iter()
+            .map(|command| match *command {
+                Command::MoveTo { x, y } => Command::MoveTo {
+                    x: x * scale,
+                    y: y * scale,
+                },
+                Command::LineTo { x, y } => Command::LineTo {
+                    x: x * scale,
+                    y: y * scale,
+                },
+                Command::CurveTo {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => Command::CurveTo {
+                    x1: x1 * scale,
+                    y1: y1 * scale,
+                    x2: x2 * scale,
+                    y2: y2 * scale,
+                    x: x * scale,
+                    y: y * scale,
+                },
+                Command::Close => Command::Close,
+            })
+            .collect();
+        Self { commands }
+    }
+
     /// Returns the commands in order.
     pub fn commands(&self) -> &[Command] {
         &self.commands

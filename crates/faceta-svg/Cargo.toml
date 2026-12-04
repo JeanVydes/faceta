@@ -1,0 +1,15 @@
+[package]
+name = "faceta-svg"
+version = "0.0.0"
+description = "A bounded SVG subset parser that produces Faceta icon paths."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+faceta-icon.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -138,3 +138,78 @@ fn a_state_style_animates_between_states() {
     let final_color = background.advance(Duration::from_millis(80));
     assert_eq!(final_color, hovered.background);
 }
+
+#[test]
+fn a_node_declares_its_interaction_state() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::{
+        identity::NodeKey,
+        runtime::{Application, Limits, Update},
+        view::{Interaction, Node},
+    };
+    use faceta::headless::Headless;
+
+    struct Stateful;
+    impl Application for Stateful {
+        type State = ();
+        type Message = ();
+        type Effect = ();
+
+        fn view(&self, (): &()) -> Vec<Node<()>> {
+            vec![
+                Node::new(NodeKey::from_static("hovered")).interaction(Interaction {
+                    hovered: true,
+                    ..Interaction::REST
+                }),
+                Node::new(NodeKey::from_static("pressed")).interaction(Interaction {
+                    pressed: true,
+                    focused: true,
+                    ..Interaction::REST
+                }),
+                Node::new(NodeKey::from_static("rest")),
+            ]
+        }
+
+        fn update(&self, (): &mut (), (): (), _: &mut Update<'_, (), ()>) {}
+    }
+
+    let host = Headless::new(Stateful, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let state = |path: &str| {
+        snapshot
+            .find(&path.parse().ok()?)
+            .map(|node| node.interaction())
+    };
+    assert_eq!(
+        state("/hovered"),
+        Some(Interaction {
+            hovered: true,
+            ..Interaction::REST
+        })
+    );
+    assert_eq!(
+        state("/pressed"),
+        Some(Interaction {
+            pressed: true,
+            focused: true,
+            ..Interaction::REST
+        })
+    );
+    assert_eq!(state("/rest"), Some(Interaction::REST));
+    assert!(
+        Interaction {
+            hovered: true,
+            ..Interaction::REST
+        }
+        .is_active()
+    );
+
+    // The theme resolves the declared style for that state.
+    let theme = Theme::dark();
+    let declared = faceta::style::Style::new().background(Color::rgb(10, 10, 10));
+    let rest = theme.resolve(&declared, VisualState::REST);
+    let hovered = theme.resolve(&declared, VisualState::REST.hovered());
+    assert_ne!(rest.background, hovered.background);
+    let disabled = theme.resolve(&declared, VisualState::REST.disabled());
+    assert!(disabled.opacity <= 0.5);
+    Ok(())
+}

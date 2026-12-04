@@ -26,6 +26,7 @@ macro_rules! view {
 }
 pub use faceta_icon as icon;
 pub use faceta_layout as layout;
+pub use faceta_svg as svg;
 
 pub use faceta_style as style;
 

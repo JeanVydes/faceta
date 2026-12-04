@@ -26,6 +26,12 @@ pub struct Painted {
     pub radius: Insets<Length>,
     /// Layer opacity.
     pub opacity: f32,
+    /// Shadows behind the box, outermost first.
+    pub shadows: Vec<faceta_style::Shadow>,
+    /// Gradient fill instead of the background.
+    pub gradient: Option<faceta_style::Gradient>,
+    /// Whether this box clips its children.
+    pub clips: bool,
 }
 
 /// A shaped run of text positioned in the scene.
@@ -41,6 +47,59 @@ pub struct TextRun {
     pub glyphs: Vec<(u16, f32, f32)>,
     /// Offset applied to every glyph.
     pub origin: (f32, f32),
+}
+
+/// A vector outline painted in the scene.
+///
+/// Paths come from `faceta-icon`, so any icon or custom shape can be drawn
+/// without the renderer knowing what an icon is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    /// Commands in logical units.
+    pub commands: Vec<(u8, [f32; 6])>,
+    /// Origin added to every point.
+    pub origin: (f32, f32),
+    /// Fill color.
+    pub color: Color,
+    /// Stroke width, or zero to fill.
+    pub stroke: f32,
+}
+
+impl Shape {
+    /// Builds a shape from an icon path.
+    pub fn from_path(
+        path: &faceta_icon::Path,
+        origin: (f32, f32),
+        color: Color,
+        stroke: f32,
+    ) -> Self {
+        let commands = path
+            .commands()
+            .iter()
+            .map(|command| match *command {
+                faceta_icon::Command::MoveTo { x, y } => (0, [x, y, 0.0, 0.0, 0.0, 0.0]),
+                faceta_icon::Command::LineTo { x, y } => (1, [x, y, 0.0, 0.0, 0.0, 0.0]),
+                faceta_icon::Command::CurveTo {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => (2, [x1, y1, x2, y2, x, y]),
+                faceta_icon::Command::Close => (3, [0.0; 6]),
+                // The vocabulary is non_exhaustive: unknown commands are
+                // skipped rather than guessed.
+                _ => (3, [0.0; 6]),
+            })
+            .collect();
+        Self {
+            commands,
+            origin,
+            color,
+            stroke,
+        }
+    }
 }
 
 /// An RGBA8 image placed in the scene.
@@ -126,6 +185,9 @@ pub fn paint_boxes(snapshot: &Snapshot, layout: &LayoutResult<NodeId>) -> Vec<Pa
             border: style.border,
             radius: style.corner_radius,
             opacity: style.opacity,
+            shadows: style.shadows.clone(),
+            gradient: style.gradient.clone(),
+            clips: style.overflow == faceta_style::Overflow::Hidden || node.layout().clips,
         });
     }
     painted

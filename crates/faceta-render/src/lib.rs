@@ -12,7 +12,7 @@ mod gpu;
 
 pub use cache::{Cache, CacheStats};
 pub use compositor::{Frame, FrameWork, compose, compose_with_origin, full};
-pub use paint::{Capture, Image, Painted, TextRun, cull, damage, paint_boxes};
+pub use paint::{Capture, Image, Painted, Shape, TextRun, cull, damage, paint_boxes};
 
 #[cfg(feature = "gpu")]
-pub use gpu::{FrameTiming, GpuRenderer, RenderError, draw_text, pixels, scene};
+pub use gpu::{FrameTiming, GpuRenderer, RenderError, draw_shape, draw_text, pixels, scene};
