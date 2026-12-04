@@ -34,7 +34,7 @@ Integrate Taffy for Flex/Grid and intrinsic measurement, Parley for shaping and 
 
 ### P3. Incremental GPU rendering and diagnostics
 
-Progress: the bounded raster cache, damage composition across skipped revisions, per-phase work counters, and dependency-aware layout reuse are implemented. A paint-only change reports zero recomputation. GPU timings remain open.
+Progress: the bounded raster cache, damage composition across skipped revisions, per-phase work counters, and dependency-aware layout reuse are implemented. A paint-only change reports zero recomputation. Frame timing is recorded per presented frame, with GPU timer queries behind the `gpu-timing` feature.
 
 Add dependency-aware layout invalidation, fragment retention, offscreen textures for eligible raster groups, damage closure, spatial culling, and composition into a retained destination. Cover eviction and resource generations, close damage over clips and blend dependencies, and preserve changes across skipped plans. Add geometry overlays, GPU timings where available, framebuffer capture, and correlated counts by phase.
 

@@ -29,6 +29,20 @@ pub struct GpuRenderer {
     queue: wgpu::Queue,
     renderer: Renderer,
     surface: Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
+    last: FrameTiming,
+}
+
+/// Wall-clock and GPU cost of the last rendered frame.
+///
+/// The wall time is always available. The GPU time is only filled in when the
+/// `gpu-timing` feature is enabled, because timer queries need extra device
+/// features that not every adapter supports.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FrameTiming {
+    /// Time from scene submission to the end of the CPU-side call.
+    pub cpu: std::time::Duration,
+    /// GPU execution time, when timer queries are enabled and supported.
+    pub gpu: Option<std::time::Duration>,
 }
 
 impl GpuRenderer {
@@ -123,7 +137,42 @@ impl GpuRenderer {
             queue,
             renderer,
             surface: None,
+            last: FrameTiming::default(),
         })
+    }
+
+    /// Returns the timing of the last rendered frame.
+    pub fn last_timing(&self) -> FrameTiming {
+        self.last
+    }
+
+    fn record(&mut self, started: std::time::Instant) {
+        let gpu = self.gpu_time();
+        self.last = FrameTiming {
+            cpu: started.elapsed(),
+            gpu,
+        };
+    }
+
+    #[cfg(feature = "gpu-timing")]
+    fn gpu_time(&mut self) -> Option<std::time::Duration> {
+        // Vello instruments its own passes; the profiler resolves them after
+        // the submission.
+        self.renderer.profile_result.take().and_then(|results| {
+            // Timings are in microseconds; a query that was not resolved is
+            // absent rather than zero.
+            let total: f64 = results
+                .iter()
+                .filter_map(|result| result.time.as_ref())
+                .map(|time| time.end - time.start)
+                .sum();
+            (total > 0.0).then(|| std::time::Duration::from_secs_f64(total / 1000.0))
+        })
+    }
+
+    #[cfg(not(feature = "gpu-timing"))]
+    fn gpu_time(&mut self) -> Option<std::time::Duration> {
+        None
     }
 
     /// Resizes the configured surface after a window resize.
@@ -149,6 +198,7 @@ impl GpuRenderer {
     /// Returns [`RenderError::NoSurface`] when nothing is attached and
     /// [`RenderError::Init`] when rasterization or presentation fails.
     pub fn present(&mut self, scene: &Scene) -> Result<(), RenderError> {
+        let started = std::time::Instant::now();
         let Some((surface, config)) = self.surface.as_ref() else {
             return Err(RenderError::NoSurface);
         };
@@ -210,6 +260,7 @@ impl GpuRenderer {
         blitter.copy(&self.device, &mut encoder, &target_view, &frame_view);
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
+        self.record(started);
         Ok(())
     }
 

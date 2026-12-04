@@ -40,8 +40,12 @@ Two measurements drove the current numbers.
 
 The remaining cost in a full solve is Taffy itself, which scales worse than linearly with the node count. Further work would need incremental solving inside Taffy rather than around it.
 
+## GPU timing
+
+`GpuRenderer::last_timing` reports the wall-clock cost of the last presented frame. With the `gpu-timing` feature, Vello's own profiler scopes are summed into a GPU duration as well. The GPU figure depends on the adapter: a software adapter may report no timer queries at all, in which case `gpu` stays `None` rather than zero.
+
 ## Not measured yet
 
-- GPU rasterization time per frame and per phase.
+- Per-phase GPU breakdown (layout, paint recording, rasterization, composition).
 - Memory per revision, per patch, and per cache entry.
 - Terminal output volume under realistic diffs.

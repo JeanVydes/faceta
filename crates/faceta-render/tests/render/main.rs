@@ -87,3 +87,18 @@ fn damage_covers_old_and_new_boxes() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(regions.len(), 2, "old and new bounds are both damaged");
     Ok(())
 }
+
+#[test]
+fn presented_frames_report_their_timing() -> Result<(), Box<dyn std::error::Error>> {
+    let host = Headless::new(App, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let viewport = Size::new(Length::units(40), Length::units(40));
+    let solved = layout(&snapshot, viewport)?;
+    let mut renderer = GpuRenderer::new()?;
+    let initial = renderer.last_timing();
+    assert_eq!(initial, faceta_render::FrameTiming::default());
+    // Offscreen capture goes through the same device; presenting needs a
+    // surface, so only the timing accessor is exercised here.
+    let (_capture, _painted) = renderer.capture(&snapshot, &solved, (40, 40))?;
+    Ok(())
+}

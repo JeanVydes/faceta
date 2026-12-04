@@ -26,5 +26,6 @@
 - Add adversarial recovery tests, a shared application exercised on desktop, terminal, and headless, and document that no named-pipe adapter exists.
 - Reuse font and layout contexts per thread, cutting shaping of a short string from ~150 µs to ~7 µs, and skip the layout engine entirely when the dependency cache has nothing invalid.
 - Add real IME geometry: caret and preedit rectangles computed from shaped text, preedit events forwarded by the host, and published performance targets.
+- Record frame timing for every presented frame, with optional GPU timer queries behind the `gpu-timing` feature.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.
