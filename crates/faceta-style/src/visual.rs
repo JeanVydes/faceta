@@ -61,6 +61,20 @@ impl Default for Color {
     }
 }
 
+/// How a border line is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BorderStyle {
+    /// An unbroken line.
+    #[default]
+    Solid,
+    /// Long dashes.
+    Dashed,
+    /// Round dots.
+    Dotted,
+    /// Two thin lines.
+    Double,
+}
+
 /// A stroked outline around a box.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Border {
@@ -68,14 +82,26 @@ pub struct Border {
     pub width: Insets<Length>,
     /// Stroke color.
     pub color: Color,
+    /// Pattern of the stroke.
+    pub style: BorderStyle,
 }
 
 impl Border {
-    /// Creates a uniform border.
+    /// Creates a uniform solid border.
     pub const fn all(width: Length, color: Color) -> Self {
         Self {
             width: Insets::all(width),
             color,
+            style: BorderStyle::Solid,
+        }
+    }
+
+    /// Creates a uniform border with an explicit style.
+    pub const fn styled(width: Length, color: Color, style: BorderStyle) -> Self {
+        Self {
+            width: Insets::all(width),
+            color,
+            style,
         }
     }
 }

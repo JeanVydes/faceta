@@ -66,6 +66,48 @@ pub struct TextStyle {
     pub line_gap: Length,
     /// Line-breaking behavior.
     pub wrap: Wrap,
+    /// Slant of the glyphs.
+    pub style: FontStyle,
+    /// Underline, strike, or none.
+    pub decoration: Decoration,
+    /// Family name, or the presenter's default when absent.
+    pub family: Option<&'static str>,
+}
+
+/// The slant of a font.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FontStyle {
+    /// Upright glyphs.
+    #[default]
+    Normal,
+    /// Cursive slant.
+    Italic,
+    /// Slanted without a separate design.
+    Oblique,
+}
+
+/// A line decoration drawn with the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Decoration {
+    /// No decoration.
+    #[default]
+    None,
+    /// A line under the baseline.
+    Underline,
+    /// A line through the middle of the text.
+    LineThrough,
+}
+
+impl Decoration {
+    /// Reports whether an underline is drawn.
+    pub const fn underlines(self) -> bool {
+        matches!(self, Self::Underline)
+    }
+
+    /// Reports whether a strikethrough is drawn.
+    pub const fn strikes(self) -> bool {
+        matches!(self, Self::LineThrough)
+    }
 }
 
 /// The thickness of glyph strokes.
@@ -121,6 +163,24 @@ impl TextStyle {
     /// Sets the line-breaking behavior.
     pub fn wrap(mut self, wrap: Wrap) -> Self {
         self.wrap = wrap;
+        self
+    }
+
+    /// Sets the font slant.
+    pub fn style(mut self, style: FontStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Sets the line decoration.
+    pub fn decoration(mut self, decoration: Decoration) -> Self {
+        self.decoration = decoration;
+        self
+    }
+
+    /// Sets a font family by name.
+    pub fn family(mut self, family: &'static str) -> Self {
+        self.family = Some(family);
         self
     }
 }

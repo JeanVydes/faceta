@@ -5,7 +5,9 @@
 //! shaping result; painting belongs to the renderer.
 
 use faceta_style::{Length, TextStyle, Weight};
-use parley::{Alignment, AlignmentOptions, FontStyle, FontWeight, StyleProperty};
+use parley::{
+    Alignment, AlignmentOptions, FontStyle as ParleyFontStyle, FontWeight, StyleProperty,
+};
 
 /// One shaped line of text.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,7 +118,20 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
             Weight::Medium => FontWeight::MEDIUM,
             Weight::Bold => FontWeight::BOLD,
         }));
-        builder.push_default(StyleProperty::FontStyle(FontStyle::Normal));
+        builder.push_default(StyleProperty::FontStyle(match style.style {
+            faceta_style::FontStyle::Normal => ParleyFontStyle::Normal,
+            faceta_style::FontStyle::Italic => ParleyFontStyle::Italic,
+            faceta_style::FontStyle::Oblique => ParleyFontStyle::Oblique(None),
+        }));
+        if style.decoration.underlines() {
+            builder.push_default(StyleProperty::Underline(true));
+        }
+        if style.decoration.strikes() {
+            builder.push_default(StyleProperty::Strikethrough(true));
+        }
+        if let Some(family) = style.family {
+            builder.push_default(StyleProperty::FontFamily(parley::FontFamily::named(family)));
+        }
         // Wrap behavior follows the CSS families the style names.
         builder.push_default(StyleProperty::TextWrapMode(match style.wrap {
             faceta_style::Wrap::Word
