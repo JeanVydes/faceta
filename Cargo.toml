@@ -3,6 +3,16 @@ members = ["crates/*", "tools/xtask"]
 default-members = ["crates/faceta"]
 resolver = "3"
 
+# Keep build artifacts small: debug info dominates `target`, and the
+# incremental cache grows badly in a workspace with many crates.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false
+
 [workspace.package]
 edition = "2024"
 rust-version = "1.94.1"

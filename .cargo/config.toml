@@ -1,2 +1,10 @@
+# Cargo aliases and build defaults for this machine.
+#
+# This workstation has 12 cores but 15 GiB of RAM, and parallel rustc
+# processes previously pushed the system into swap. Six jobs keeps the build
+# comfortable without starving it.
 [alias]
 xtask = "run --locked -p faceta-xtask --"
+
+[build]
+jobs = 6
