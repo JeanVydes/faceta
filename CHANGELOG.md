@@ -15,5 +15,7 @@
 - Add the foundation conformance example, which runs the same logical script in process and over RPC.
 - Add a winit desktop host with normalized input, an explicit surface lifecycle, and reference layout that measures leaves through the text shaper.
 - Add GPU rendering contracts (paint lists, damage, captures) and an offscreen Vello renderer behind the `gpu` feature.
+- Add incremental composition with bounded raster caches, damage between the displayed and applied revisions, and per-phase work counters.
+- Add one action dispatcher for input, accessibility, agent, and test sources, keyboard intents, tab traversal, IME composition, and an accessible tree projection.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

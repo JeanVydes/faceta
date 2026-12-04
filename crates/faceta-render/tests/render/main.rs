@@ -1,6 +1,6 @@
 //! Offscreen rendering: paint list, damage, and captured pixels.
 
-#![cfg(feature = "gpu")]
+mod incremental;
 
 use faceta::{
     core::{

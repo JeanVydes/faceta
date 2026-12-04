@@ -5,12 +5,18 @@
 //! Handlers own the Faceta runtime, so no platform callback mutates
 //! application state.
 
+mod accessibility;
+mod dispatch;
+mod ime;
 mod input;
 mod layout;
 mod presenter;
 mod surface;
 mod text;
 
+pub use accessibility::{Element, project};
+pub use dispatch::{Dispatch, EditIntent, Intent, Source, from_input, tab};
+pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
 pub use layout::{MeasureError, layout, origin};
 pub use presenter::{Desktop, DesktopConfig, DesktopError, DesktopHandler, run};

@@ -43,6 +43,12 @@ impl RuntimeId {
     pub const fn get(self) -> u64 {
         self.0
     }
+
+    /// Builds an identity from its parts, for tests and adapters that already
+    /// observed one.
+    pub const fn for_test(value: u64) -> Self {
+        Self(value)
+    }
 }
 
 static NEXT_RUNTIME: AtomicU64 = AtomicU64::new(1);

@@ -6,29 +6,9 @@ use std::{collections::HashMap, hash::Hash};
 
 use taffy::prelude::{AvailableSpace, NodeId, TaffyTree};
 
-use super::{Available, Bounds, LayoutStyle, Length, LengthError, Measure, Size};
-
-/// One node's layout inputs; parents must precede their children.
-pub struct LayoutItem<'a, K> {
-    /// Identity used to query the result and to request measurement.
-    pub id: K,
-    /// Parent identity, or no parent for a root.
-    pub parent: Option<K>,
-    /// Declared layout of this node.
-    pub style: &'a LayoutStyle,
-}
-
-/// Resolved layout boxes keyed by the supplied node identities.
-pub struct LayoutResult<K> {
-    boxes: HashMap<K, Bounds>,
-}
-
-impl<K: Eq + Hash> LayoutResult<K> {
-    /// Returns the viewport-relative box of a node.
-    pub fn bounds(&self, node: K) -> Option<&Bounds> {
-        self.boxes.get(&node)
-    }
-}
+use super::{
+    Available, Bounds, LayoutItem, LayoutResult, LayoutStyle, Length, LengthError, Measure, Size,
+};
 
 #[derive(Clone, Copy)]
 struct Entry<K> {
@@ -189,7 +169,7 @@ fn geometry<K: Copy + Eq + Hash, E>(
         );
         boxes.insert(entry.id, Bounds { x, y, size });
     }
-    Ok(LayoutResult { boxes })
+    Ok(LayoutResult::from_boxes(boxes))
 }
 
 /// A layout solve could not produce a coherent set of boxes.

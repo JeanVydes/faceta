@@ -34,11 +34,15 @@ Integrate Taffy for Flex/Grid and intrinsic measurement, Parley for shaping and 
 
 ### P3. Incremental GPU rendering and diagnostics
 
+Progress: the bounded raster cache, damage composition across skipped revisions, and per-phase work counters are implemented. Dependency-aware layout invalidation and GPU timings remain open because the reference layout is still a full solve.
+
 Add dependency-aware layout invalidation, fragment retention, offscreen textures for eligible raster groups, damage closure, spatial culling, and composition into a retained destination. Cover eviction and resource generations, close damage over clips and blend dependencies, and preserve changes across skipped plans. Add geometry overlays, GPU timings where available, framebuffer capture, and correlated counts by phase.
 
 **Exit:** A paint-only edit measures zero nodes. Clean raster groups are reused when their key is valid. Incremental and reference renders agree within controlled tolerances, with byte-identical pixels outside the damage region for comparable targets. Stress tests cover translucent overlap, erase/move, resizing, device recreation, and a bounded cache. Refer to the same fixture and workload when publishing CPU, GPU, memory, and frame pacing measurements.
 
 ### P4. Desktop production interaction and certification
+
+Progress: the dispatcher, keyboard intents, tab traversal, IME composition, and the accessible projection are implemented and tested. The native AccessKit bridge, real IME geometry, and certification on macOS and Windows remain open.
 
 Complete platform IME, caret placement, text input, clipboard integration, accessible traversal and action bridges, menus and dialogs, scroll physics, text editing gestures, animation preferences, and presentation capabilities. Certify the documented desktop platform matrix on Linux Wayland/X11, macOS, and Windows. Keep the native suite separate from portable correctness tests.
 

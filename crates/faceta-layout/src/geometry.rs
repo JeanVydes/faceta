@@ -1,5 +1,7 @@
 //! Spatial constraints and resolved geometry for the layout solver.
 
+use std::{collections::HashMap, hash::Hash};
+
 use faceta_style::{Length, Size};
 
 /// Space the solver offers along an axis during intrinsic measurement.
@@ -31,4 +33,47 @@ pub struct Bounds {
     pub y: f32,
     /// Border-box size.
     pub size: Size<Length>,
+}
+
+/// One node's layout inputs; parents must precede their children.
+pub struct LayoutItem<'a, K> {
+    /// Identity used to query the result and to request measurement.
+    pub id: K,
+    /// Parent identity, or no parent for a root.
+    pub parent: Option<K>,
+    /// Declared layout of this node.
+    pub style: &'a super::LayoutStyle,
+}
+
+/// Resolved layout boxes keyed by the supplied node identities.
+pub struct LayoutResult<K> {
+    boxes: HashMap<K, Bounds>,
+}
+
+impl<K> LayoutResult<K> {
+    pub(crate) fn from_boxes(boxes: HashMap<K, Bounds>) -> Self {
+        Self { boxes }
+    }
+}
+
+impl<K: Eq + Hash> LayoutResult<K> {
+    /// Returns the viewport-relative box of a node.
+    pub fn bounds(&self, node: K) -> Option<&Bounds> {
+        self.boxes.get(&node)
+    }
+
+    /// Iterates over the resolved boxes in unspecified order.
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &Bounds)> {
+        self.boxes.iter()
+    }
+
+    /// Returns how many boxes were resolved.
+    pub fn len(&self) -> usize {
+        self.boxes.len()
+    }
+
+    /// Reports whether no box was resolved.
+    pub fn is_empty(&self) -> bool {
+        self.boxes.is_empty()
+    }
 }

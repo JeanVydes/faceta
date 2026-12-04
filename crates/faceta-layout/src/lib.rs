@@ -9,11 +9,11 @@ mod hit;
 mod style;
 
 pub use faceta_style::{Align, Axis, Insets, Length, LengthError, Size};
-pub use geometry::{Available, Bounds, Measure};
+pub use geometry::{Available, Bounds, LayoutItem, LayoutResult, Measure};
 pub use hit::{EMPTY, Point, Region, hit};
 pub use style::{Dimension, Distribution, Flex, Flow, Grid, LayoutStyle, Position, Track};
 
 #[cfg(feature = "engine")]
 mod engine;
 #[cfg(feature = "engine")]
-pub use engine::{LayoutError, LayoutItem, LayoutResult, SolverError, solve};
+pub use engine::{LayoutError, SolverError, solve};

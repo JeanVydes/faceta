@@ -1,13 +1,17 @@
-//! GPU rendering contracts for Faceta: paint lists, damage, and captures.
+//! GPU rendering contracts for Faceta: paint lists, damage, caches, and captures.
 //!
 //! [`paint_boxes`] and [`damage`] are pure and portable. The optional `gpu`
 //! feature adds an offscreen Vello renderer that needs no window.
 
+mod cache;
+mod compositor;
 mod paint;
 
 #[cfg(feature = "gpu")]
 mod gpu;
 
+pub use cache::{Cache, CacheStats};
+pub use compositor::{Frame, FrameWork, compose, compose_with_origin, full};
 pub use paint::{Capture, Painted, damage, paint_boxes};
 
 #[cfg(feature = "gpu")]
