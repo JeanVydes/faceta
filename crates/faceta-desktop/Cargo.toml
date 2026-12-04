@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+faceta-render = { path = "../faceta-render", optional = true }
 faceta-core.workspace = true
 faceta-layout = { workspace = true, features = ["engine"] }
 faceta-style.workspace = true
@@ -17,8 +18,17 @@ parley = { version = "0.11.1", default-features = false, features = ["std", "com
 thiserror.workspace = true
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 
+[features]
+default = []
+gpu = ["dep:faceta-render"]
+
 [dev-dependencies]
 faceta = { path = "../faceta", features = ["headless"] }
+faceta-render = { path = "../faceta-render", features = ["gpu"] }
+
+[[bench]]
+name = "layout"
+harness = false
 
 [lints]
 workspace = true

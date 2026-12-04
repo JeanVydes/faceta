@@ -65,7 +65,11 @@ impl Transport for MemoryTransport {
 pub const LOCAL_IPC: bool = cfg!(unix);
 
 /// Whether this build can open a Windows named pipe.
-pub const NAMED_PIPE: bool = cfg!(windows);
+///
+/// The adapter is not implemented yet, so this is `false` on every target.
+/// It stays a constant instead of a `cfg` so callers can branch on it and
+/// report the limitation instead of failing to compile.
+pub const NAMED_PIPE: bool = false;
 
 /// A local IPC connection over a Unix-domain socket.
 #[cfg(unix)]

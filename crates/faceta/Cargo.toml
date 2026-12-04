@@ -45,5 +45,9 @@ required-features = ["headless", "inspect"]
 name = "consumer"
 required-features = ["headless", "inspect"]
 
+[[test]]
+name = "shared"
+required-features = ["desktop", "headless", "terminal"]
+
 [lints]
 workspace = true

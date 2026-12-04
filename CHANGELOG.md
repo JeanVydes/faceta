@@ -22,5 +22,7 @@
 - Record the platform matrix, add RPC compatibility fixtures, and add a baseline turn benchmark.
 - Shape text with Parley using explicitly registered fonts, and project the accessible tree into an AccessKit update wired into the winit host.
 - Add dependency-aware layout reuse, which reports zero recomputation for a paint-only change, and the interactive terminal host with ANSI output proportional to its diff.
+- Present the Vello scene to a real window surface, queue accessibility actions back to the runtime owner, and record layout and composition baselines.
+- Add adversarial recovery tests, a shared application exercised on desktop, terminal, and headless, and document that no named-pipe adapter exists.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

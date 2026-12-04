@@ -20,11 +20,15 @@ use super::{Capture, Painted, paint_boxes};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// A wgpu device with a Vello renderer.
+/// A wgpu device with a Vello renderer and an optional window surface.
+///
+/// Without a surface it renders offscreen into a texture, which is what
+/// headless tests use. With a surface it presents to a window.
 pub struct GpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: Renderer,
+    surface: Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
 }
 
 impl GpuRenderer {
@@ -36,10 +40,74 @@ impl GpuRenderer {
     /// available, and [`RenderError::Init`] when the renderer cannot be built.
     pub fn new() -> Result<Self, RenderError> {
         let instance = wgpu::Instance::default();
+        Self::from_instance(&instance, None)
+    }
+
+    /// Creates a device and configures a surface for a window.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::NoAdapter`] when no adapter supports the
+    /// surface, [`RenderError::Init`] when the device cannot be created, and
+    /// [`RenderError::ZeroSize`] for a zero-extent window.
+    pub fn attach(
+        target: impl Into<wgpu::SurfaceTarget<'static>>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
+        if width == 0 || height == 0 {
+            return Err(RenderError::ZeroSize);
+        }
+        let instance = wgpu::Instance::default();
+        let surface = instance
+            .create_surface(target)
+            .map_err(|error| RenderError::Init(error.to_string()))?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
             force_fallback_adapter: false,
-            compatible_surface: None,
+            compatible_surface: Some(&surface),
+            ..wgpu::RequestAdapterOptions::default()
+        }))
+        .map_err(|_| RenderError::NoAdapter)?;
+        let capabilities = surface.get_capabilities(&adapter);
+        let mut renderer = Self::from_instance(&instance, Some(&surface))?;
+        let format = capabilities
+            .formats
+            .first()
+            .copied()
+            .ok_or(RenderError::NoAdapter)?;
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width,
+            height,
+            present_mode: capabilities
+                .present_modes
+                .first()
+                .copied()
+                .unwrap_or(wgpu::PresentMode::Fifo),
+            alpha_mode: capabilities
+                .alpha_modes
+                .first()
+                .copied()
+                .unwrap_or(wgpu::CompositeAlphaMode::Auto),
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+        };
+        surface.configure(&renderer.device, &config);
+        renderer.surface = Some((surface, config));
+        Ok(renderer)
+    }
+
+    fn from_instance(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<Self, RenderError> {
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: false,
+            compatible_surface: surface,
             ..wgpu::RequestAdapterOptions::default()
         }))
         .map_err(|_| RenderError::NoAdapter)?;
@@ -54,7 +122,95 @@ impl GpuRenderer {
             device,
             queue,
             renderer,
+            surface: None,
         })
+    }
+
+    /// Resizes the configured surface after a window resize.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        if let Some((surface, config)) = self.surface.as_mut() {
+            config.width = width;
+            config.height = height;
+            surface.configure(&self.device, config);
+        }
+    }
+
+    /// Renders a scene to the surface and presents it.
+    ///
+    /// Vello rasterizes into an RGBA8 texture, which is then blitted to the
+    /// surface's own format. A skipped frame is not an error: the surface may
+    /// be occluded or between configurations, and the next redraw retries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::NoSurface`] when nothing is attached and
+    /// [`RenderError::Init`] when rasterization or presentation fails.
+    pub fn present(&mut self, scene: &Scene) -> Result<(), RenderError> {
+        let Some((surface, config)) = self.surface.as_ref() else {
+            return Err(RenderError::NoSurface);
+        };
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                return Ok(());
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                surface.configure(&self.device, config);
+                return Ok(());
+            }
+            wgpu::CurrentSurfaceTexture::Lost => return Err(RenderError::NoSurface),
+            wgpu::CurrentSurfaceTexture::Validation => {
+                return Err(RenderError::Init("surface validation error".to_owned()));
+            }
+        };
+
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("faceta-render present target"),
+            size: wgpu::Extent3d {
+                width: config.width,
+                height: config.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        self.renderer
+            .render_to_texture(
+                &self.device,
+                &self.queue,
+                scene,
+                &target_view,
+                &RenderParams {
+                    base_color: PenikoColor::WHITE,
+                    width: config.width,
+                    height: config.height,
+                    antialiasing_method: AaConfig::Area,
+                },
+            )
+            .map_err(|error| RenderError::Init(error.to_string()))?;
+
+        let blitter = wgpu::util::TextureBlitter::new(&self.device, config.format);
+        let frame_view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("faceta-render blit"),
+            });
+        blitter.copy(&self.device, &mut encoder, &target_view, &frame_view);
+        self.queue.submit([encoder.finish()]);
+        self.queue.present(frame);
+        Ok(())
     }
 
     /// Paints a projection and captures the result.
@@ -179,7 +335,8 @@ impl GpuRenderer {
     }
 }
 
-fn scene(painted: &[Painted]) -> Scene {
+/// Builds a scene from painted boxes.
+pub fn scene(painted: &[Painted]) -> Scene {
     let mut scene = Scene::new();
     for box_ in painted {
         let rect = Rect::new(
@@ -250,4 +407,7 @@ pub enum RenderError {
     /// The target had a zero extent.
     #[error("the render target has a zero extent")]
     ZeroSize,
+    /// No window surface is attached to this renderer.
+    #[error("no surface is attached")]
+    NoSurface,
 }

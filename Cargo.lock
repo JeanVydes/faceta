@@ -865,6 +865,7 @@ dependencies = [
  "faceta",
  "faceta-core",
  "faceta-layout",
+ "faceta-render",
  "faceta-style",
  "parley",
  "thiserror 2.0.21",

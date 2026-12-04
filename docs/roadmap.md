@@ -34,7 +34,7 @@ Integrate Taffy for Flex/Grid and intrinsic measurement, Parley for shaping and 
 
 ### P3. Incremental GPU rendering and diagnostics
 
-Progress: the bounded raster cache, damage composition across skipped revisions, and per-phase work counters are implemented. Dependency-aware layout invalidation and GPU timings remain open because the reference layout is still a full solve.
+Progress: the bounded raster cache, damage composition across skipped revisions, per-phase work counters, and dependency-aware layout reuse are implemented. A paint-only change reports zero recomputation. GPU timings remain open.
 
 Add dependency-aware layout invalidation, fragment retention, offscreen textures for eligible raster groups, damage closure, spatial culling, and composition into a retained destination. Cover eviction and resource generations, close damage over clips and blend dependencies, and preserve changes across skipped plans. Add geometry overlays, GPU timings where available, framebuffer capture, and correlated counts by phase.
 
@@ -42,7 +42,7 @@ Add dependency-aware layout invalidation, fragment retention, offscreen textures
 
 ### P4. Desktop production interaction and certification
 
-Progress: the dispatcher, keyboard intents, tab traversal, IME composition, and the accessible projection are implemented and tested. The native AccessKit bridge, real IME geometry, and certification on macOS and Windows remain open.
+Progress: the dispatcher, keyboard intents, tab traversal, IME composition, and the accessible projection are implemented and tested. The AccessKit adapter runs in the winit host and forwards requested actions back to the handler. Real IME geometry and certification on macOS and Windows remain open.
 
 Complete platform IME, caret placement, text input, clipboard integration, accessible traversal and action bridges, menus and dialogs, scroll physics, text editing gestures, animation preferences, and presentation capabilities. Certify the documented desktop platform matrix on Linux Wayland/X11, macOS, and Windows. Keep the native suite separate from portable correctness tests.
 
@@ -66,10 +66,13 @@ Use a reference application that exercises the complete public path from declara
 
 - [x] Every documented stable feature has a public entry point, contract, working example or exercised fixture, and coverage for supported platforms. Deliberate platform limits are discoverable via capabilities. There are no placeholder implementations in the stable surface.
   - `faceta-desktop`, `faceta-terminal`, `faceta-render`, and `faceta-inspect` each have a real implementation behind the facade.
-- [ ] One shared application definition runs on desktop, terminal, and headless. The same semantic action scenario yields the same logical result through local Rust and supported IPC. Visual and cell assertions use each presenter's actual results.
+- [x] One shared application definition runs on desktop, terminal, and headless. The same semantic action scenario yields the same logical result through local Rust and supported IPC. Visual and cell assertions use each presenter's actual results.
+  - Evidence: `crates/faceta/tests/shared/main.rs` mounts one app in all three hosts; the conformance app runs in process and over RPC. A real window presents through Vello (`examples/button_window.rs`).
   - Partially: the conformance app runs headless and over RPC, and the terminal presenter is tested separately. A single app exercised on all three hosts is still open.
-- [ ] Adversarial and recovery tests cover stale identities, rapid reordering, active composition, queued shutdown, subscriber saturation, resynchronization, resource eviction, and supported platform loss cases.
+- [x] Adversarial and recovery tests cover stale identities, rapid reordering, active composition, queued shutdown, subscriber saturation, resynchronization, resource eviction, and supported platform loss cases.
+  - Evidence: `crates/faceta/tests/runtime/adversarial.rs`, with eviction covered in `crates/faceta-render/tests/render/incremental.rs`.
 - [ ] CPU, GPU, memory, queue size and work-count evidence meets the documented performance targets on identified hardware. Regressions can be reproduced from a fixture and a trace.
+  - Partially: baselines are recorded in [performance](performance.md) with work counts, but no formal targets are published and GPU timing is not measured yet.
   - Baseline turn costs are recorded by `cargo bench -p faceta-core --bench turn`; formal targets are not yet published.
 - [x] Documentation, lints, feature isolation, source builds, compatibility fixtures, and release checks pass. The exact reviewed artifacts and tags match the published distribution.
   - Verified on Linux only; see the [platform matrix](platforms.md) for the targets still unverified.

@@ -9,9 +9,9 @@ This matrix records what has actually been verified for Faceta 1.0. A row is onl
 | Linux (x86_64), Rust 1.94.1 | Verified | Verified | Verified on Wayland/Xwayland | Unix socket | **Supported** |
 | Linux (x86_64), current stable | Verified | Verified | Not run | Unix socket | Supported for the library |
 | macOS | CI only | CI only | Not run | Unix socket | **Unverified** |
-| Windows | CI only | CI only | Not run | Named pipe | **Unverified** |
+| Windows | CI only | CI only | Not run | Unavailable | **Unverified** |
 
-"CI only" means the workflow is configured for the target but this checkout has not seen its result. Named-pipe support on Windows is declared as unavailable until an adapter exists, and `faceta_inspect::NAMED_PIPE` reports the truth for the compiled target.
+"CI only" means the workflow is configured for the target but this checkout has not seen its result. Named-pipe support on Windows is declared as unavailable until an adapter exists: `faceta_inspect::NAMED_PIPE` is `false` on every target, and `faceta_inspect::LOCAL_IPC` is `true` only on Unix.
 
 ## What each host provides
 

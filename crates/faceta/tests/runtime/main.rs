@@ -3,6 +3,7 @@
 #![cfg(all(feature = "headless", feature = "inspect"))]
 
 mod accessibility;
+mod adversarial;
 mod agent;
 mod diagnostics;
 mod effects;

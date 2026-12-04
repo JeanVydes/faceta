@@ -15,4 +15,4 @@ pub use compositor::{Frame, FrameWork, compose, compose_with_origin, full};
 pub use paint::{Capture, Painted, damage, paint_boxes};
 
 #[cfg(feature = "gpu")]
-pub use gpu::{GpuRenderer, RenderError, pixels};
+pub use gpu::{GpuRenderer, RenderError, pixels, scene};

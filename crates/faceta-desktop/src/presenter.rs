@@ -5,7 +5,10 @@
 //! transitions in [`super::surface`]. A handler receives the normalized
 //! events and owns the runtime.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use accesskit::{ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler};
 use accesskit_winit::Adapter;
@@ -33,9 +36,16 @@ pub trait DesktopHandler {
 
     /// Draws the current projection into the window.
     ///
-    /// The default does nothing, which is enough for a headless-style test
-    /// window that only validates lifecycle and input.
+    /// The default does nothing, which is enough for a test window that only
+    /// validates lifecycle and input. A GPU presenter creates its surface from
+    /// `window` in [`DesktopHandler::attached`] and presents here.
     fn redraw(&mut self) {}
+
+    /// Receives the created window before the first redraw.
+    ///
+    /// This is where a presenter creates its surface and configures the swap
+    /// chain. The window is the only platform object a handler ever sees.
+    fn attached(&mut self, _window: &Arc<Window>) {}
 
     /// Reports the current surface lifecycle.
     fn surface(&mut self, _lifecycle: SurfaceLifecycle) {}
@@ -90,6 +100,7 @@ pub fn run<H: DesktopHandler>(config: DesktopConfig, handler: H) -> Result<(), D
         handler,
         window: None,
         accessibility: None,
+        accessibility_requests: Arc::new(Mutex::new(Vec::new())),
         lifecycle: SurfaceLifecycle::Detached,
         modifiers: Modifiers::default(),
         pointer: Pointer::default(),
@@ -103,8 +114,9 @@ pub fn run<H: DesktopHandler>(config: DesktopConfig, handler: H) -> Result<(), D
 pub struct Desktop<H> {
     config: DesktopConfig,
     handler: H,
-    window: Option<Window>,
+    window: Option<Arc<Window>>,
     accessibility: Option<Adapter>,
+    accessibility_requests: Arc<Mutex<Vec<AccessibilityRequest>>>,
     lifecycle: SurfaceLifecycle,
     modifiers: Modifiers,
     pointer: Pointer,
@@ -117,6 +129,24 @@ impl<H: DesktopHandler> Desktop<H> {
         if next != self.lifecycle {
             self.lifecycle = next;
             self.handler.surface(next);
+        }
+    }
+
+    /// Forwards queued accessibility requests to the handler.
+    fn drain_accessibility(&mut self) {
+        let requests = match self.accessibility_requests.lock() {
+            Ok(mut requests) => std::mem::take(&mut *requests),
+            Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
+        };
+        for request in requests {
+            match request {
+                AccessibilityRequest::Action { node, action } => {
+                    self.handler.accessibility_action(node, action);
+                }
+                AccessibilityRequest::Deactivated => {
+                    self.handler.accessibility_deactivated();
+                }
+            }
         }
     }
 
@@ -141,11 +171,29 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
             ));
         match event_loop.create_window(attributes.with_visible(false)) {
             Ok(window) => {
-                // The adapter must exist before the window is shown.
+                let window = Arc::new(window);
+                // The adapter must exist before the window is shown. Action
+                // requests are queued for the handler, which owns the runtime.
+                let requests = Arc::clone(&self.accessibility_requests);
                 self.accessibility = Some(Adapter::with_direct_handlers(
-                    event_loop, &window, Bridge, Bridge, Bridge,
+                    event_loop,
+                    &window,
+                    Bridge {
+                        requests: Arc::clone(&requests),
+                        kind: BridgeKind::Activation,
+                    },
+                    Bridge {
+                        requests,
+                        kind: BridgeKind::Action,
+                    },
+                    Bridge {
+                        requests: Arc::new(Mutex::new(Vec::new())),
+                        kind: BridgeKind::Deactivation,
+                    },
                 ));
                 window.set_visible(true);
+                window.request_redraw();
+                self.handler.attached(&window);
                 self.window = Some(window);
                 self.transition(SurfaceEvent::Created);
                 self.transition(SurfaceEvent::Acquired);
@@ -165,7 +213,10 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
-                let scale = self.window.as_ref().map_or(1.0, Window::scale_factor);
+                let scale = self
+                    .window
+                    .as_ref()
+                    .map_or(1.0, |window| window.scale_factor());
                 self.handler.input(InputEvent::Resized {
                     width: size.width as f32,
                     height: size.height as f32,
@@ -260,6 +311,7 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
                 self.handler.input(InputEvent::Scrolled { delta_y });
             }
             WindowEvent::RedrawRequested => {
+                self.drain_accessibility();
                 self.handler.redraw();
                 self.publish_tree();
             }
@@ -287,23 +339,66 @@ pub enum DesktopError {
     EventLoop(#[from] winit::error::EventLoopError),
 }
 
+/// A request from an assistive technology, queued for the runtime owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessibilityRequest {
+    /// An action was requested on one accessible node.
+    Action {
+        /// Numeric identity from the accessible tree.
+        node: u64,
+        /// Requested action.
+        action: accesskit::Action,
+    },
+    /// The platform adapter was deactivated.
+    Deactivated,
+}
+
+/// Which callback a bridge instance serves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BridgeKind {
+    Activation,
+    Action,
+    Deactivation,
+}
+
 /// The accessibility callbacks required by the winit adapter.
 ///
-/// The handler owns the runtime, so the bridge only forwards requests to it.
-struct Bridge;
+/// The handler owns the runtime, and these callbacks may run on any thread, so
+/// the bridge only queues requests.
+struct Bridge {
+    requests: Arc<Mutex<Vec<AccessibilityRequest>>>,
+    kind: BridgeKind,
+}
+
+impl Bridge {
+    fn push(&self, request: AccessibilityRequest) {
+        match self.requests.lock() {
+            Ok(mut requests) => requests.push(request),
+            Err(poisoned) => poisoned.into_inner().push(request),
+        }
+    }
+}
 
 impl ActivationHandler for Bridge {
     fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        let _ = self.kind;
         None
     }
 }
 
 impl ActionHandler for Bridge {
-    fn do_action(&mut self, _request: ActionRequest) {}
+    fn do_action(&mut self, request: ActionRequest) {
+        self.push(AccessibilityRequest::Action {
+            node: request.target_node.0,
+            action: request.action,
+        });
+    }
 }
 
 impl DeactivationHandler for Bridge {
-    fn deactivate_accessibility(&mut self) {}
+    fn deactivate_accessibility(&mut self) {
+        self.push(AccessibilityRequest::Deactivated);
+    }
 }
 
 fn empty_tree() -> accesskit::TreeUpdate {

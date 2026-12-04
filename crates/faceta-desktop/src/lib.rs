@@ -22,6 +22,8 @@ pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
 pub use invalidation::{LayoutCache, LayoutWork};
 pub use layout::{MeasureError, layout, origin};
-pub use presenter::{Desktop, DesktopConfig, DesktopError, DesktopHandler, run};
+pub use presenter::{
+    AccessibilityRequest, Desktop, DesktopConfig, DesktopError, DesktopHandler, run,
+};
 pub use surface::{SurfaceError, SurfaceEvent, SurfaceLifecycle};
 pub use text::{Line, TextError, TextLayout, shape};
