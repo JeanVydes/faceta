@@ -1,0 +1,20 @@
+//! Public-facade coverage for the portable runtime.
+
+#![cfg(all(feature = "headless", feature = "inspect"))]
+
+mod accessibility;
+mod agent;
+mod diagnostics;
+mod effects;
+mod fixtures;
+mod geometry;
+mod identity;
+mod inspect;
+mod interaction;
+mod observation;
+mod patch;
+mod reconcile;
+mod scheduling;
+mod stress;
+mod text;
+mod transport;
