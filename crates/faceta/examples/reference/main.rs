@@ -222,10 +222,11 @@ impl Application for ReferenceApp {
                 _ => key("s7"),
             })
             .kind(NodeKind::new("session"))
+            .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(3)))
             .style(
                 Style::new()
                     .background(if selected { CARD } else { SIDEBAR })
-                    .rounded(Length::units(5))
+                    .rounded(Length::units(4))
                     .text(TextStyle::new().size(Length::units(13)).color(if selected {
                         TEXT
                     } else {
@@ -281,7 +282,15 @@ impl Application for ReferenceApp {
             .child(
                 Node::new(key("user-bubble"))
                     .kind(NodeKind::new("bubble"))
-                    .layout(LayoutStyle::flex(Axis::Vertical).align_self(Align::End))
+                    .layout(
+                        LayoutStyle::flex(Axis::Vertical)
+                            .align_self(Align::End)
+                            .size(faceta::layout::Size::new(
+                                Dimension::Length(Length::units(560)),
+                                Dimension::Auto,
+                            ))
+                            .padding(Length::units(6)),
+                    )
                     .style(
                         Style::new()
                             .background(CARD)
@@ -328,7 +337,7 @@ impl Application for ReferenceApp {
             )))
             .semantics(Semantics::new(
                 SemanticRole::new("reference", "code"),
-                "const QUIET_MS = 25_000\\n\\nfunction watchdog(stream, reconnect) {\\n  let timer = setTimeout(fire, QUIET_MS)\\n}",
+                "const QUIET_MS = 25_000\n\nfunction watchdog(stream, reconnect) {\n  let timer = setTimeout(fire, QUIET_MS)\n}",
             ));
 
         // Composer: an editable field plus a send button.

@@ -41,6 +41,9 @@ impl Progress {
             -std::f32::consts::FRAC_PI_2 + sweep,
         );
         let segments = arc.commands().len();
+        // The ring is drawn as a filled disc with the arc color, so the
+        // progress is visible as a proportion of the diameter.
+        let filled = (self.diameter.get() * self.value.clamp(0.0, 1.0)).max(1.0);
         Node::new(self.key.clone())
             .kind(NodeKind::new("progress"))
             .layout(
@@ -67,7 +70,19 @@ impl Progress {
             .child(
                 Node::new(NodeKey::from_static("arc"))
                     .kind(NodeKind::new("icon"))
-                    .style(Style::new().background(self.color))
+                    .layout(
+                        LayoutStyle::flex(Axis::Horizontal).size(faceta::layout::Size::new(
+                            faceta::layout::Dimension::Length(
+                                Length::new(filled).unwrap_or(Length::ZERO),
+                            ),
+                            faceta::layout::Dimension::Length(Length::units(4)),
+                        )),
+                    )
+                    .style(
+                        Style::new()
+                            .background(self.color)
+                            .rounded(Length::units(2)),
+                    )
                     .semantics(Semantics::new(
                         SemanticRole::new("reference", "arc"),
                         format!("{segments} segments"),
