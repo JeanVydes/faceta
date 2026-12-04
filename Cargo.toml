@@ -14,7 +14,9 @@ faceta-desktop = { path = "crates/faceta-desktop" }
 faceta-headless = { path = "crates/faceta-headless" }
 faceta-inspect = { path = "crates/faceta-inspect" }
 faceta-terminal = { path = "crates/faceta-terminal" }
-faceta-widgets = { path = "crates/faceta-widgets" }
+faceta-layout = { path = "crates/faceta-layout" }
+faceta-style = { path = "crates/faceta-style" }
+thiserror = "2"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

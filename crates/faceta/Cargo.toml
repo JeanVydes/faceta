@@ -26,11 +26,24 @@ inspect = ["dep:faceta-inspect"]
 
 [dependencies]
 faceta-core.workspace = true
-faceta-widgets.workspace = true
+faceta-layout.workspace = true
+faceta-style.workspace = true
 faceta-desktop = { workspace = true, optional = true }
 faceta-terminal = { workspace = true, optional = true }
 faceta-headless = { workspace = true, optional = true }
 faceta-inspect = { workspace = true, optional = true }
+
+[[example]]
+name = "headless_counter"
+required-features = ["headless", "inspect"]
+
+[[example]]
+name = "conformance"
+required-features = ["headless", "inspect"]
+
+[[test]]
+name = "consumer"
+required-features = ["headless", "inspect"]
 
 [lints]
 workspace = true

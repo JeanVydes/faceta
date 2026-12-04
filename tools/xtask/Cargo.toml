@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 cargo_metadata = "0.23.1"
-thiserror = "2"
+thiserror.workspace = true
 
 [lints]
 workspace = true

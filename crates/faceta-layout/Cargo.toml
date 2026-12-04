@@ -1,0 +1,24 @@
+[package]
+name = "faceta-layout"
+version = "0.0.0"
+description = "Portable layout styles, measurement contracts, and a headless layout solver."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+engine = ["dep:taffy", "dep:thiserror"]
+
+[dependencies]
+faceta-style.workspace = true
+taffy = { version = "0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid"], optional = true }
+thiserror = { workspace = true, optional = true }
+
+[[test]]
+name = "layout"
+required-features = ["engine"]
+
+[lints]
+workspace = true

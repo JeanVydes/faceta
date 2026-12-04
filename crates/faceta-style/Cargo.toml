@@ -1,0 +1,11 @@
+[package]
+name = "faceta-style"
+version = "0.0.0"
+description = "Component-agnostic visual style values, geometry, and tokens for Faceta."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

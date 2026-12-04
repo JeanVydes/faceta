@@ -33,14 +33,15 @@ macro_rules! runtime_crates {
 }
 
 runtime_crates! {
-    Core => "faceta-core" [],
-    Widgets => "faceta-widgets" [Core],
+    Core => "faceta-core" [Style, Layout],
+    Style => "faceta-style" [],
+    Layout => "faceta-layout" [Style],
     Render => "faceta-render" [Core],
-    Desktop => "faceta-desktop" [Core, Widgets, Render],
-    Terminal => "faceta-terminal" [Core, Widgets],
-    Headless => "faceta-headless" [Core],
+    Desktop => "faceta-desktop" [Core, Style, Layout, Render],
+    Terminal => "faceta-terminal" [Core, Style, Layout],
+    Headless => "faceta-headless" [Core, Style, Layout],
     Inspect => "faceta-inspect" [Core],
-    Facade => "faceta" [Core, Widgets, Desktop, Terminal, Headless, Inspect],
+    Facade => "faceta" [Core, Style, Layout, Desktop, Terminal, Headless, Inspect],
 }
 
 impl RuntimeCrate {
