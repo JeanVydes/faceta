@@ -168,3 +168,53 @@ fn a_layout_change_invalidates_the_subtree() -> Result<(), Box<dyn std::error::E
     assert_eq!(work.reused, 1, "the panel is reused");
     Ok(())
 }
+
+#[test]
+fn a_filled_root_covers_the_viewport() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::{
+        identity::NodeKey,
+        runtime::{Application, Limits, Update},
+        view::Node,
+    };
+    use faceta_desktop::layout;
+
+    struct Filled;
+    impl Application for Filled {
+        type State = ();
+        type Message = ();
+        type Effect = ();
+        fn view(&self, (): &()) -> Vec<Node<()>> {
+            vec![
+                Node::new(NodeKey::from_static("root"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Vertical)
+                            .size(Size::new(Dimension::Fill, Dimension::Fill)),
+                    )
+                    .child(
+                        Node::new(NodeKey::from_static("child")).layout(LayoutStyle {
+                            size: Size::new(
+                                Dimension::Length(Length::units(10)),
+                                Dimension::Length(Length::units(10)),
+                            ),
+                            ..LayoutStyle::default()
+                        }),
+                    ),
+            ]
+        }
+        fn update(&self, (): &mut (), (): (), _: &mut Update<'_, (), ()>) {}
+    }
+
+    let host = Headless::new(Filled, (), Limits::default())?;
+    let viewport = Size::new(Length::units(300), Length::units(200));
+    let solved = layout(&host.runtime().snapshot(), viewport)?;
+    let root = host
+        .runtime()
+        .snapshot()
+        .find(&"/root".parse()?)
+        .map(|node| node.id())
+        .ok_or("missing root")?;
+    let bounds = solved.bounds(root).ok_or("missing bounds")?;
+    assert_eq!(bounds.size.width.get(), 300.0, "root fills width");
+    assert_eq!(bounds.size.height.get(), 200.0, "root fills height");
+    Ok(())
+}

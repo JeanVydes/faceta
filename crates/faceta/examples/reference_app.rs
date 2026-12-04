@@ -232,14 +232,14 @@ impl Application for ReferenceApp {
         vec![
             Node::new(NodeKey::from_static("app"))
                 .kind(NodeKind::new("app"))
-                .layout(LayoutStyle {
-                    size: faceta::layout::Size::new(
-                        faceta::layout::Dimension::Fill,
-                        faceta::layout::Dimension::Fill,
-                    ),
-                    padding: faceta::style::Insets::all(Length::units(8)),
-                    ..LayoutStyle::flex(Axis::Vertical)
-                })
+                .layout(
+                    LayoutStyle::flex(Axis::Vertical)
+                        .size(faceta::layout::Size::new(
+                            faceta::layout::Dimension::Fill,
+                            faceta::layout::Dimension::Fill,
+                        ))
+                        .padding(Length::units(8)),
+                )
                 .style(
                     Style::new()
                         .background(self.theme.color(ColorToken::Surface))
@@ -509,7 +509,11 @@ fn native() -> Result<(), Box<dyn Error>> {
                 return;
             }
             let snapshot = self.host.runtime().snapshot();
-            let viewport = Size::new(Length::units(320), Length::units(200));
+            // Solve at the real window size so filled boxes match the surface.
+            let viewport = Size::new(
+                Length::new(self.size.0 as f32).unwrap_or(Length::ZERO),
+                Length::new(self.size.1 as f32).unwrap_or(Length::ZERO),
+            );
             let Ok(solved) = faceta_desktop::layout(&snapshot, viewport) else {
                 return;
             };
