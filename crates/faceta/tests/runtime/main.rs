@@ -8,6 +8,7 @@ mod agent;
 mod components;
 mod diagnostics;
 mod effects;
+mod field;
 mod fixtures;
 mod geometry;
 mod identity;

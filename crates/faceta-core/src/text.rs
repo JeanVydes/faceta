@@ -6,10 +6,12 @@
 
 pub mod document;
 pub mod edit;
+pub mod field;
 pub mod history;
 pub mod preedit;
 
 pub use document::{Document, DocumentError, Selection};
 pub use edit::{Edit, EditError, Editor};
+pub use field::{Field, FieldError, FieldOptions};
 pub use history::History;
 pub use preedit::{Preedit, PreeditError, PreeditSession};
