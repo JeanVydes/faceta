@@ -1,0 +1,11 @@
+[package]
+name = "faceta-render"
+version = "0.0.0"
+description = "GPU rasterization, texture caching, and incremental composition."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

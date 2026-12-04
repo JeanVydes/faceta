@@ -1,0 +1,10 @@
+allow-expect-in-consts = false
+allow-unwrap-in-consts = false
+
+disallowed-types = [
+    { path = "serde_json::Value", reason = "Reuse typed models and deserialize at the boundary." },
+]
+
+disallowed-macros = [
+    { path = "serde_json::json", reason = "Serialize the owning DTO instead of assembling JSON by hand." },
+]

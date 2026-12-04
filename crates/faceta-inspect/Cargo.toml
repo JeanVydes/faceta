@@ -1,0 +1,11 @@
+[package]
+name = "faceta-inspect"
+version = "0.0.0"
+description = "In-process inspection, semantic commands, and local IPC for Faceta."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

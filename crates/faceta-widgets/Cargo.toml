@@ -1,0 +1,11 @@
+[package]
+name = "faceta-widgets"
+version = "0.0.0"
+description = "Portable declarative controls and their shared behavior."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

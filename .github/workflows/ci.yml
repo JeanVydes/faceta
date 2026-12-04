@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      checkout_ref:
+        description: Commit to validate
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+          persist-credentials: false
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Check package boundaries
+        run: cargo xtask verify
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Build documentation
+        run: cargo doc --locked --workspace --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  test:
+    name: Test on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+          persist-credentials: false
+      - name: Test on the pinned toolchain
+        run: cargo test --locked --workspace --all-features
+      - name: Test without default features
+        run: cargo test --locked -p faceta --no-default-features
+
+  stable:
+    name: Test on current Rust stable
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+          persist-credentials: false
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal
+      - name: Test with Rust stable
+        run: cargo +stable test --locked --workspace --all-features
+
+  facade:
+    name: Check facade feature boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+          persist-credentials: false
+      - name: Compile each opt-in feature separately
+        run: |
+          cargo check --locked -p faceta --no-default-features
+          for feature in desktop terminal headless inspect; do
+            cargo check --locked -p faceta --no-default-features --features "$feature" || exit 1
+          done
+
+  required:
+    name: Required
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ always() }}
+    needs: [lint, test, stable, facade]
+    env:
+      LINT_RESULT: ${{ needs.lint.result }}
+      TEST_RESULT: ${{ needs.test.result }}
+      STABLE_RESULT: ${{ needs.stable.result }}
+      FACADE_RESULT: ${{ needs.facade.result }}
+    steps:
+      - name: Require all checks to pass
+        run: |
+          for result in "$LINT_RESULT" "$TEST_RESULT" "$STABLE_RESULT" "$FACADE_RESULT"; do
+            if [[ "$result" != success ]]; then
+              echo "::error::A prerequisite job ended with status $result"
+              exit 1
+            fi
+          done

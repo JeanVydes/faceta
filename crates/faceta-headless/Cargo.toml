@@ -1,0 +1,11 @@
+[package]
+name = "faceta-headless"
+version = "0.0.0"
+description = "Deterministic host for Faceta applications and control tests."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

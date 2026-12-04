@@ -1,0 +1,36 @@
+[package]
+name = "faceta"
+version = "0.0.0"
+description = "A native Rust UI framework designed for inspection and semantic control."
+readme = "README.md"
+repository = "https://github.com/JeanVydes/faceta"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = ["crates-io"]
+include = [
+    "/src/**",
+    "/examples/**",
+    "/tests/**",
+    "/README.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
+
+[features]
+default = []
+desktop = ["dep:faceta-desktop"]
+terminal = ["dep:faceta-terminal"]
+headless = ["dep:faceta-headless"]
+inspect = ["dep:faceta-inspect"]
+
+[dependencies]
+faceta-core.workspace = true
+faceta-widgets.workspace = true
+faceta-desktop = { workspace = true, optional = true }
+faceta-terminal = { workspace = true, optional = true }
+faceta-headless = { workspace = true, optional = true }
+faceta-inspect = { workspace = true, optional = true }
+
+[lints]
+workspace = true

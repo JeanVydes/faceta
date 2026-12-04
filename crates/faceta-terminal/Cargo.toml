@@ -1,0 +1,11 @@
+[package]
+name = "faceta-terminal"
+version = "0.0.0"
+description = "Terminal presentation, cell layout, and terminal input for Faceta."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

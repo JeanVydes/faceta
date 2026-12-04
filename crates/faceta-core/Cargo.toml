@@ -1,0 +1,11 @@
+[package]
+name = "faceta-core"
+version = "0.0.0"
+description = "Portable UI runtime, retained controls, and presentation contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
