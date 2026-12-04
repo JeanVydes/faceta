@@ -2,6 +2,7 @@
 
 pub mod a11y;
 pub mod identity;
+pub mod input;
 pub mod interaction;
 pub mod runtime;
 pub mod text;

@@ -510,6 +510,12 @@ version = "0.0.0"
 [[package]]
 name = "faceta-terminal"
 version = "0.0.0"
+dependencies = [
+ "faceta-core",
+ "faceta-style",
+ "unicode-segmentation",
+ "unicode-width",
+]
 
 [[package]]
 name = "faceta-xtask"

@@ -6,7 +6,7 @@
 
 use faceta_core::{identity::NodeId, interaction::Focus, runtime::ActionRequest, view::Action};
 
-use super::input::{Direction, InputEvent, Key, Modifiers};
+pub use faceta_core::input::{Direction, InputEvent, Key, Modifiers};
 
 /// A requested interaction, independent of where it came from.
 #[derive(Clone, Debug, PartialEq)]

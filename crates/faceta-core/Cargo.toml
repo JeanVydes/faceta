@@ -12,5 +12,9 @@ faceta-layout.workspace = true
 faceta-style.workspace = true
 thiserror.workspace = true
 
+[[bench]]
+name = "turn"
+harness = false
+
 [lints]
 workspace = true

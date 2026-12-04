@@ -17,5 +17,8 @@
 - Add GPU rendering contracts (paint lists, damage, captures) and an offscreen Vello renderer behind the `gpu` feature.
 - Add incremental composition with bounded raster caches, damage between the displayed and applied revisions, and per-phase work counters.
 - Add one action dispatcher for input, accessibility, agent, and test sources, keyboard intents, tab traversal, IME composition, and an accessible tree projection.
+- Add the terminal presenter: cell layout with wide and combining graphemes, capability-based style degradation, input decoding, measurable output diffs, and a snapshot projection.
+- Move the portable input vocabulary into core so desktop and terminal share it.
+- Record the platform matrix, add RPC compatibility fixtures, and add a baseline turn benchmark.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

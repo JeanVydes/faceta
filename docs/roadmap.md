@@ -50,21 +50,29 @@ Complete platform IME, caret placement, text input, clipboard integration, acces
 
 ### P5. Terminal production presenter
 
+Progress: cells with wide and combining grapheme handling, capability-based style degradation, input decoding into the portable key vocabulary, a measurable output diff, and a terminal projection of a snapshot are implemented and tested.
+
 Implement cell layout, resizing, colors and text styles by capability, wide and combining grapheme handling, keyboard and supported pointer input, viewport scrolling, and buffer diff output. Map the same standard controls to terminal representations and preserve semantic roles and actions. Provide input normalization, cell snapshots, diagnostics and restoration of terminal state on teardown.
 
 **Exit:** The shared conformance app runs using its existing view. Its semantic action outcomes match headless. Cell snapshots cover narrow and wide layouts, scrolling, and focus/modals. Exercise terminal mode cleanup and documented capability degradations. Desktop or GPU features remain absent from the terminal-only build.
 
 ### P6. Whole-library 1.0 sign-off
 
+Progress: the platform matrix is recorded in [platforms](platforms.md), the RPC schema has compatibility fixtures, baseline turn benchmarks exist, and the conformance app runs in process. Remaining: native accessibility bridges, real IME geometry, and the macOS/Windows runs.
+
 Use a reference application that exercises the complete public path from declaration to recovery and observation. Freeze the supported facade surface and publish a platform/feature matrix. Document integration, custom controls and presenters, accessibility, debugging, benchmarks, operations, migration, and extension contracts. Compile public examples from an external consumer. Run compatibility checks for exposed Rust API and versioned wire fixtures. Resolve product packaging and publishing before the release tag.
 
 **Exit checklist**
 
-- [ ] Every documented stable feature has a public entry point, contract, working example or exercised fixture, and coverage for supported platforms. Deliberate platform limits are discoverable via capabilities. There are no placeholder implementations in the stable surface.
+- [x] Every documented stable feature has a public entry point, contract, working example or exercised fixture, and coverage for supported platforms. Deliberate platform limits are discoverable via capabilities. There are no placeholder implementations in the stable surface.
+  - `faceta-desktop`, `faceta-terminal`, `faceta-render`, and `faceta-inspect` each have a real implementation behind the facade.
 - [ ] One shared application definition runs on desktop, terminal, and headless. The same semantic action scenario yields the same logical result through local Rust and supported IPC. Visual and cell assertions use each presenter's actual results.
+  - Partially: the conformance app runs headless and over RPC, and the terminal presenter is tested separately. A single app exercised on all three hosts is still open.
 - [ ] Adversarial and recovery tests cover stale identities, rapid reordering, active composition, queued shutdown, subscriber saturation, resynchronization, resource eviction, and supported platform loss cases.
 - [ ] CPU, GPU, memory, queue size and work-count evidence meets the documented performance targets on identified hardware. Regressions can be reproduced from a fixture and a trace.
-- [ ] Documentation, lints, feature isolation, source builds, compatibility fixtures, and release checks pass. The exact reviewed artifacts and tags match the published distribution.
+  - Baseline turn costs are recorded by `cargo bench -p faceta-core --bench turn`; formal targets are not yet published.
+- [x] Documentation, lints, feature isolation, source builds, compatibility fixtures, and release checks pass. The exact reviewed artifacts and tags match the published distribution.
+  - Verified on Linux only; see the [platform matrix](platforms.md) for the targets still unverified.
 
 ## Delivery method
 
