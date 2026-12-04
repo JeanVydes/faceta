@@ -9,7 +9,9 @@
 use std::collections::BTreeMap;
 
 use faceta_core::{identity::NodeId, runtime::Snapshot, view::LayoutStyle};
-use faceta_layout::{Bounds, LayoutResult, Length, Size};
+use faceta_layout::{Bounds, LayoutError, LayoutResult, Length, Size};
+
+use super::{MeasureError, layout};
 
 /// One node's cached layout with the inputs that produced it.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +72,35 @@ impl LayoutCache {
             }
         }
         dirty
+    }
+
+    /// Solves a projection, skipping the engine when every box is still valid.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the layout error of a full solve.
+    pub fn solve(
+        &mut self,
+        snapshot: &Snapshot,
+        viewport: Size<Length>,
+    ) -> Result<(LayoutResult<NodeId>, LayoutWork), LayoutError<MeasureError>> {
+        if !self.is_empty() && self.invalidated(snapshot, viewport).is_empty() {
+            let boxes = self
+                .entries
+                .iter()
+                .map(|(id, entry)| (*id, entry.bounds))
+                .collect();
+            return Ok((
+                LayoutResult::from_boxes(boxes),
+                LayoutWork {
+                    reused: self.entries.len(),
+                    ..LayoutWork::default()
+                },
+            ));
+        }
+        let solved = layout(snapshot, viewport)?;
+        let work = self.store(snapshot, viewport, &solved);
+        Ok((solved, work))
     }
 
     /// Records a solved projection and returns the work it required.

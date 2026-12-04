@@ -99,16 +99,18 @@ fn main() {
             let _ = runtime.submit(Command::Message(()));
             let _ = runtime.step(Duration::ZERO);
         }
-        let after = layout(&runtime.snapshot(), viewport);
-        let Ok(after) = after else {
+        let after = cache.solve(&runtime.snapshot(), viewport);
+        let Ok((after, work)) = after else {
             println!("layout failed");
             return;
         };
-        let work = cache.store(&runtime.snapshot(), viewport, &after);
         println!(
             "{count} rows: recomputed {} reused {} after a state change",
             work.recomputed, work.reused
         );
+        measure(&format!("{count} rows: cached solve"), 50, || {
+            cache.solve(&runtime.snapshot(), viewport)
+        });
         measure(&format!("{count} rows: compose"), 50, || {
             frame = compose(&frame, &paint_boxes(&runtime.snapshot(), &after));
             frame.work.rasterized

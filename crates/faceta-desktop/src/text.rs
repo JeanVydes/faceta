@@ -5,7 +5,7 @@
 //! shaping result; painting belongs to the renderer.
 
 use faceta_style::{Length, TextStyle, Weight};
-use parley::{Alignment, AlignmentOptions, FontStyle, FontWeight, LayoutContext, StyleProperty};
+use parley::{Alignment, AlignmentOptions, FontStyle, FontWeight, StyleProperty};
 
 /// One shaped line of text.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +40,26 @@ impl TextLayout {
     }
 }
 
+/// A rectangle in logical text-layout coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CaretRect {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width, normally the caret thickness.
+    pub width: f32,
+    /// Height of the line.
+    pub height: f32,
+}
+
+impl CaretRect {
+    /// Returns the vertical center, where candidate windows are usually placed.
+    pub fn center_y(self) -> f32 {
+        self.y + self.height / 2.0
+    }
+}
+
 /// A text value could not be shaped.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -64,50 +84,90 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
         return Err(TextError::InvalidSize);
     }
 
-    let mut fonts = super::fonts::context()?;
-    let mut layouts = LayoutContext::<[u8; 4]>::new();
-    let mut builder = layouts.ranged_builder(&mut fonts, text, 1.0, true);
-    builder.push_default(StyleProperty::FontSize(size));
-    builder.push_default(StyleProperty::FontFamily(super::fonts::family()));
-    builder.push_default(StyleProperty::FontWeight(match style.weight {
-        Weight::Light => FontWeight::LIGHT,
-        Weight::Regular => FontWeight::NORMAL,
-        Weight::Medium => FontWeight::MEDIUM,
-        Weight::Bold => FontWeight::BOLD,
-    }));
-    builder.push_default(StyleProperty::FontStyle(FontStyle::Normal));
-    let mut layout = builder.build(text);
-    layout.break_all_lines(Some(max_width.get()));
-    layout.align(
-        match style.align {
-            faceta_style::Align::Start | faceta_style::Align::Stretch => Alignment::Start,
-            faceta_style::Align::Center => Alignment::Center,
-            faceta_style::Align::End => Alignment::End,
-        },
-        AlignmentOptions::default(),
-    );
+    super::fonts::with_context(|fonts, layouts| {
+        let mut builder = layouts.ranged_builder(fonts, text, 1.0, true);
+        builder.push_default(StyleProperty::FontSize(size));
+        builder.push_default(StyleProperty::FontFamily(super::fonts::family()));
+        builder.push_default(StyleProperty::FontWeight(match style.weight {
+            Weight::Light => FontWeight::LIGHT,
+            Weight::Regular => FontWeight::NORMAL,
+            Weight::Medium => FontWeight::MEDIUM,
+            Weight::Bold => FontWeight::BOLD,
+        }));
+        builder.push_default(StyleProperty::FontStyle(FontStyle::Normal));
+        let mut layout = builder.build(text);
+        layout.break_all_lines(Some(max_width.get()));
+        layout.align(
+            match style.align {
+                faceta_style::Align::Start | faceta_style::Align::Stretch => Alignment::Start,
+                faceta_style::Align::Center => Alignment::Center,
+                faceta_style::Align::End => Alignment::End,
+            },
+            AlignmentOptions::default(),
+        );
 
-    let mut lines = Vec::new();
-    for line in layout.lines() {
-        // Runs carry byte ranges into the source, so the line text is a slice
-        // of the original rather than a per-glyph reconstruction.
-        let range = line.text_range();
-        let text = text.get(range.clone()).unwrap_or_default().to_owned();
-        let width = line
-            .items()
-            .filter_map(|item| match item {
-                parley::PositionedLayoutItem::GlyphRun(run) => Some(run.offset() + run.advance()),
-                _ => None,
-            })
-            .fold(0.0_f32, f32::max);
-        lines.push(Line {
-            text,
-            baseline: line.metrics().baseline,
-            width,
-        });
+        let mut lines = Vec::new();
+        for line in layout.lines() {
+            // Runs carry byte ranges into the source, so the line text is a slice
+            // of the original rather than a per-glyph reconstruction.
+            let range = line.text_range();
+            let text = text.get(range.clone()).unwrap_or_default().to_owned();
+            let width = line
+                .items()
+                .filter_map(|item| match item {
+                    parley::PositionedLayoutItem::GlyphRun(run) => {
+                        Some(run.offset() + run.advance())
+                    }
+                    _ => None,
+                })
+                .fold(0.0_f32, f32::max);
+            lines.push(Line {
+                text,
+                baseline: line.metrics().baseline,
+                width,
+            });
+        }
+        let line_height = lines
+            .first()
+            .map_or(size * 1.2, |_| layout.height() / lines.len().max(1) as f32);
+        TextLayout { lines, line_height }
+    })
+}
+
+/// Computes the caret rectangle at a byte offset.
+///
+/// The offset must be a UTF-8 boundary; it is clamped into range otherwise.
+/// The result is in the same coordinate space as [`TextLayout`], so a
+/// presenter adds the text box origin to place it on screen.
+///
+/// # Errors
+///
+/// Returns [`TextError::InvalidSize`] for an invalid style size.
+pub fn caret(
+    text: &str,
+    style: &TextStyle,
+    max_width: Length,
+    offset: usize,
+) -> Result<CaretRect, TextError> {
+    let size = style.size.unwrap_or(Length::units(14)).get();
+    if !size.is_finite() || size <= 0.0 {
+        return Err(TextError::InvalidSize);
     }
-    let line_height = lines
-        .first()
-        .map_or(size * 1.2, |_| layout.height() / lines.len().max(1) as f32);
-    Ok(TextLayout { lines, line_height })
+    let offset = offset.min(text.len());
+    super::fonts::with_context(|fonts, layouts| {
+        let mut builder = layouts.ranged_builder(fonts, text, 1.0, true);
+        builder.push_default(StyleProperty::FontSize(size));
+        builder.push_default(StyleProperty::FontFamily(super::fonts::family()));
+        let mut layout = builder.build(text);
+        layout.break_all_lines(Some(max_width.get()));
+        let cursor =
+            parley::editing::Cursor::from_byte_index(&layout, offset, parley::Affinity::Downstream);
+        let geometry = cursor.geometry(&layout, 1.0);
+        CaretRect {
+            x: geometry.x0 as f32,
+            y: geometry.y0 as f32,
+            width: (geometry.x1 - geometry.x0) as f32,
+            height: (geometry.y1 - geometry.y0) as f32,
+        }
+    })
 }

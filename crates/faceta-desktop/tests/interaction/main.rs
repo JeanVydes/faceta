@@ -117,6 +117,38 @@ fn an_agent_dispatch_targets_one_node() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn caret_geometry_follows_the_text() -> Result<(), Box<dyn std::error::Error>> {
+    let style = faceta::style::TextStyle::new().size(faceta::layout::Length::units(14));
+    let width = faceta::layout::Length::units(200);
+    let start = faceta_desktop::caret("hello", &style, width, 0)?;
+    let middle = faceta_desktop::caret("hello", &style, width, 2)?;
+    let end = faceta_desktop::caret("hello", &style, width, 5)?;
+    assert!(
+        start.x < middle.x && middle.x < end.x,
+        "{start:?} {middle:?} {end:?}"
+    );
+    assert!(start.height > 0.0);
+    // A multibyte offset is clamped to the text length.
+    let wide = faceta_desktop::caret("漢字", &style, width, 99)?;
+    assert!(wide.x > 0.0);
+    Ok(())
+}
+
+#[test]
+fn preedit_geometry_spans_the_composition() -> Result<(), Box<dyn std::error::Error>> {
+    let style = faceta::style::TextStyle::new().size(faceta::layout::Length::units(14));
+    let width = faceta::layout::Length::units(200);
+    let mut composition = Composition::new();
+    composition.set_enabled(true);
+    let caret_only = composition.geometry("ab", 1, &style, width)?;
+    composition.update("にほ");
+    let with_preedit = composition.geometry("ab", 1, &style, width)?;
+    assert!(with_preedit.width >= caret_only.width);
+    assert_eq!(with_preedit.y, caret_only.y);
+    Ok(())
+}
+
+#[test]
 fn composition_keeps_confirmed_text_until_commit() {
     let mut composition = Composition::new();
     composition.set_enabled(true);

@@ -93,6 +93,13 @@ pub enum InputEvent {
     },
     /// Text was committed, for example by an input method.
     Text(String),
+    /// An input method updated its uncommitted composition.
+    Preedit {
+        /// Current composition text, empty when the composition was cancelled.
+        text: String,
+        /// Byte range of the preedit inside `text` that is being composed.
+        range: Option<(usize, usize)>,
+    },
     /// The pointer moved.
     PointerMoved(Pointer),
     /// A pointer button was pressed.

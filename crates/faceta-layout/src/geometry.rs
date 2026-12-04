@@ -50,9 +50,12 @@ pub struct LayoutResult<K> {
     boxes: HashMap<K, Bounds>,
 }
 
-#[cfg(feature = "engine")]
 impl<K> LayoutResult<K> {
-    pub(crate) fn from_boxes(boxes: HashMap<K, Bounds>) -> Self {
+    /// Builds a result from already resolved boxes.
+    ///
+    /// Used by presenters that reuse a previous solve instead of running the
+    /// engine again.
+    pub fn from_boxes(boxes: HashMap<K, Bounds>) -> Self {
         Self { boxes }
     }
 }

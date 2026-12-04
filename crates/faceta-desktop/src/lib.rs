@@ -26,4 +26,5 @@ pub use presenter::{
     AccessibilityRequest, Desktop, DesktopConfig, DesktopError, DesktopHandler, run,
 };
 pub use surface::{SurfaceError, SurfaceEvent, SurfaceLifecycle};
-pub use text::{Line, TextError, TextLayout, shape};
+pub use text::CaretRect as ImeArea;
+pub use text::{CaretRect, Line, TextError, TextLayout, caret, shape};

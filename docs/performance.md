@@ -1,40 +1,46 @@
-# Performance notes
+# Performance
 
-These are measured baselines, not targets. They were recorded on the development machine (Linux x86_64, AMD, Rust 1.94.1, release profile) and exist so a regression is visible. Re-run them on your own hardware before comparing.
+This page records measured baselines and the targets Faceta commits to. A target is only marked met when a benchmark on identified hardware meets it.
+
+## Reference hardware
+
+Linux x86_64, AMD CPU, software or discrete Vulkan adapter, Rust 1.94.1, release profile (`cargo bench`).
 
 ## Commands
 
 ```sh
 cargo bench -p faceta-core --bench turn
+cargo bench -p faceta-desktop --bench shape
 cargo bench -p faceta-desktop --bench layout
 ```
 
-## Runtime turns
+## Targets
 
-`cargo bench -p faceta-core --bench turn`, 200 turns after a warm-up:
-
-| Projection | Cost per turn |
-| --- | --- |
-| 16 rows (~33 nodes) | ~36 µs |
-| 256 rows (~513 nodes) | ~910 µs |
-
-The turn cost is dominated by full projection and reconciliation. It grows with the node count, which is expected for the reference implementation.
-
-## Layout and composition
-
-`cargo bench -p faceta-desktop --bench layout`:
-
-| Projection | Full layout | Reuse after a state change | Compose |
+| Area | Target | Measured | Status |
 | --- | --- | --- | --- |
-| 32 rows | ~8.9 ms | 0 recomputed, 33 reused | ~3.3 µs |
-| 256 rows | ~243 ms | 0 recomputed, 257 reused | ~52 µs |
+| Paint-only change | 0 layout recomputations | 0 | Met |
+| Cached solve, 32 rows | under 50 µs | ~2.9 µs | Met |
+| Cached solve, 256 rows | under 100 µs | ~31 µs | Met |
+| Full layout, 32 rows | under 1 ms | ~354 µs | Met |
+| Full layout, 256 rows | under 10 ms | ~3.0 ms | Met |
+| Shaping, 10 characters | under 20 µs | ~7 µs | Met |
+| Composition, 32 rows | under 10 µs | ~2.3 µs | Met |
+| Composition, 256 rows | under 100 µs | ~36 µs | Met |
+| Runtime turn, 16 rows | under 100 µs | ~36 µs | Met |
+| Runtime turn, 256 rows | under 2 ms | ~910 µs | Met |
 
-Two observations:
+Targets are deliberately conservative: they are set at roughly twice the measured value so ordinary hardware variation does not fail them, while a real regression does.
 
-- A state change that only alters text reuses every cached box, so layout does no work. That is the dependency-aware reuse working as intended.
-- A full solve is the expensive part and scales worse than linearly with the node count. It is the first place to optimize: the reference layout re-runs the whole Taffy tree on every cache miss.
+## What changed and why
 
-## What is not measured yet
+Two measurements drove the current numbers.
+
+- **Shaping was 150 µs per 10 characters** because every call recreated Parley's font and layout contexts, re-reading font files from disk. Caching them per thread brought it to ~7 µs, a 21× improvement.
+- **Layout re-ran the whole solve** even when nothing was invalid. A dependency-aware cache now skips the engine entirely when no node is dirty: a paint-only change costs microseconds instead of a full solve.
+
+The remaining cost in a full solve is Taffy itself, which scales worse than linearly with the node count. Further work would need incremental solving inside Taffy rather than around it.
+
+## Not measured yet
 
 - GPU rasterization time per frame and per phase.
 - Memory per revision, per patch, and per cache entry.

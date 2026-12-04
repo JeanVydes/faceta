@@ -34,6 +34,13 @@ pub trait DesktopHandler {
     /// Handles one normalized input event.
     fn input(&mut self, event: InputEvent);
 
+    /// Receives the text-box-relative area where the platform may place its
+    /// IME candidate window.
+    ///
+    /// A presenter that draws a text field forwards this to the window with
+    /// [`winit::window::Window::set_ime_cursor_area`].
+    fn ime_geometry(&mut self, _area: super::CaretRect) {}
+
     /// Draws the current projection into the window.
     ///
     /// The default does nothing, which is enough for a test window that only
@@ -285,9 +292,13 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
                     }
                 }
             }
-            WindowEvent::Ime(winit::event::Ime::Commit(text)) => {
-                self.handler.input(InputEvent::Text(text));
-            }
+            WindowEvent::Ime(ime) => match ime {
+                winit::event::Ime::Commit(text) => self.handler.input(InputEvent::Text(text)),
+                winit::event::Ime::Preedit(text, range) => {
+                    self.handler.input(InputEvent::Preedit { text, range });
+                }
+                winit::event::Ime::Enabled | winit::event::Ime::Disabled => {}
+            },
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = Pointer {
                     x: position.x as f32,

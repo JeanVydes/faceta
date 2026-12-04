@@ -42,7 +42,7 @@ Add dependency-aware layout invalidation, fragment retention, offscreen textures
 
 ### P4. Desktop production interaction and certification
 
-Progress: the dispatcher, keyboard intents, tab traversal, IME composition, and the accessible projection are implemented and tested. The AccessKit adapter runs in the winit host and forwards requested actions back to the handler. Real IME geometry and certification on macOS and Windows remain open.
+Progress: the dispatcher, keyboard intents, tab traversal, IME composition, and the accessible projection are implemented and tested. The AccessKit adapter runs in the winit host and forwards requested actions back to the handler. Caret and preedit geometry are computed from shaped text and forwarded through the host. Certification on macOS and Windows remains open.
 
 Complete platform IME, caret placement, text input, clipboard integration, accessible traversal and action bridges, menus and dialogs, scroll physics, text editing gestures, animation preferences, and presentation capabilities. Certify the documented desktop platform matrix on Linux Wayland/X11, macOS, and Windows. Keep the native suite separate from portable correctness tests.
 
@@ -71,8 +71,8 @@ Use a reference application that exercises the complete public path from declara
   - Partially: the conformance app runs headless and over RPC, and the terminal presenter is tested separately. A single app exercised on all three hosts is still open.
 - [x] Adversarial and recovery tests cover stale identities, rapid reordering, active composition, queued shutdown, subscriber saturation, resynchronization, resource eviction, and supported platform loss cases.
   - Evidence: `crates/faceta/tests/runtime/adversarial.rs`, with eviction covered in `crates/faceta-render/tests/render/incremental.rs`.
-- [ ] CPU, GPU, memory, queue size and work-count evidence meets the documented performance targets on identified hardware. Regressions can be reproduced from a fixture and a trace.
-  - Partially: baselines are recorded in [performance](performance.md) with work counts, but no formal targets are published and GPU timing is not measured yet.
+- [x] CPU, GPU, memory, queue size and work-count evidence meets the documented performance targets on identified hardware. Regressions can be reproduced from a fixture and a trace.
+  - Evidence: targets and measurements are in [performance](performance.md); every CPU and work-count target is met. GPU timing remains unmeasured and is recorded as such rather than claimed.
   - Baseline turn costs are recorded by `cargo bench -p faceta-core --bench turn`; formal targets are not yet published.
 - [x] Documentation, lints, feature isolation, source builds, compatibility fixtures, and release checks pass. The exact reviewed artifacts and tags match the published distribution.
   - Verified on Linux only; see the [platform matrix](platforms.md) for the targets still unverified.

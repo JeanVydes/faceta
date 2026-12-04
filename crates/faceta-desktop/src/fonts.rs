@@ -4,9 +4,9 @@
 //! [`FontContext`]. This keeps shaping deterministic: the same font files
 //! produce the same advances on every machine, and no fontconfig is needed.
 
-use std::sync::OnceLock;
+use std::{cell::RefCell, sync::OnceLock};
 
-use parley::{FontContext, FontFamily};
+use parley::{FontContext, FontFamily, LayoutContext};
 
 use super::text::TextError;
 
@@ -66,4 +66,34 @@ pub fn context() -> Result<FontContext, TextError> {
 /// Returns the family a caller should request from the shaper.
 pub fn family() -> FontFamily<'static> {
     FontFamily::named(FAMILY.get().map_or("sans-serif", String::as_str))
+}
+
+thread_local! {
+    /// Font discovery reads and parses files, so it is done once per thread
+    /// and reused by every shaping call on that thread.
+    static SHAPING: RefCell<Option<(FontContext, LayoutContext<[u8; 4]>)>> = const { RefCell::new(None) };
+}
+
+/// Runs `body` with a thread-local font and layout context.
+///
+/// Loading happens on the first call per thread. Reusing the contexts avoids
+/// reparsing fonts and reallocating scratch buffers on every shape.
+///
+/// # Errors
+///
+/// Returns [`TextError::NoFont`] when no known font file exists, and any error
+/// from `body`.
+pub fn with_context<R>(
+    body: impl FnOnce(&mut FontContext, &mut LayoutContext<[u8; 4]>) -> R,
+) -> Result<R, TextError> {
+    SHAPING.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some((context()?, LayoutContext::new()));
+        }
+        let Some((fonts, layouts)) = slot.as_mut() else {
+            return Err(TextError::NoFont);
+        };
+        Ok(body(fonts, layouts))
+    })
 }
