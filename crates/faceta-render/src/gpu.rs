@@ -1,0 +1,253 @@
+//! Offscreen GPU rasterization through Vello on a wgpu device.
+//!
+//! The device is created without a window, so the renderer runs in headless
+//! tests and CI. Rendering a scene produces a [`Capture`] that tests can
+//! compare pixel by pixel.
+
+use faceta_core::identity::NodeId;
+use faceta_core::runtime::Snapshot;
+use faceta_core::view::LayoutResult;
+use faceta_style::Color;
+use faceta_style::Length;
+use vello::{
+    AaConfig, RenderParams, Renderer, RendererOptions, Scene,
+    kurbo::{Affine, Rect, RoundedRect},
+    peniko::{Color as PenikoColor, Fill},
+    wgpu,
+};
+
+use super::{Capture, Painted, paint_boxes};
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// A wgpu device with a Vello renderer.
+pub struct GpuRenderer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    renderer: Renderer,
+}
+
+impl GpuRenderer {
+    /// Creates an offscreen device and renderer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::NoAdapter`] when no GPU or software adapter is
+    /// available, and [`RenderError::Init`] when the renderer cannot be built.
+    pub fn new() -> Result<Self, RenderError> {
+        let instance = wgpu::Instance::default();
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            ..wgpu::RequestAdapterOptions::default()
+        }))
+        .map_err(|_| RenderError::NoAdapter)?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("faceta-render"),
+            ..wgpu::DeviceDescriptor::default()
+        }))
+        .map_err(|error| RenderError::Init(error.to_string()))?;
+        let renderer = Renderer::new(&device, RendererOptions::default())
+            .map_err(|error| RenderError::Init(error.to_string()))?;
+        Ok(Self {
+            device,
+            queue,
+            renderer,
+        })
+    }
+
+    /// Paints a projection and captures the result.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::ZeroSize`] for an empty target and
+    /// [`RenderError::Init`] when rasterization fails.
+    pub fn capture(
+        &mut self,
+        snapshot: &Snapshot,
+        layout: &LayoutResult<NodeId>,
+        size: (u32, u32),
+    ) -> Result<(Capture, Vec<Painted>), RenderError> {
+        let (width, height) = size;
+        if width == 0 || height == 0 {
+            return Err(RenderError::ZeroSize);
+        }
+        let painted = paint_boxes(snapshot, layout);
+        let scene = scene(&painted);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("faceta-render target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.renderer
+            .render_to_texture(
+                &self.device,
+                &self.queue,
+                &scene,
+                &view,
+                &RenderParams {
+                    base_color: PenikoColor::WHITE,
+                    width,
+                    height,
+                    antialiasing_method: AaConfig::Area,
+                },
+            )
+            .map_err(|error| RenderError::Init(error.to_string()))?;
+
+        // Texture-to-buffer copies require 256-byte row alignment.
+        const ALIGN: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let unpadded = width * 4;
+        let bytes_per_row = unpadded.div_ceil(ALIGN) * ALIGN;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("faceta-render readback"),
+            size: u64::from(bytes_per_row) * u64::from(height),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("faceta-render copy"),
+            });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.queue.submit([encoder.finish()]);
+
+        let slice = buffer.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        receiver
+            .recv()
+            .map_err(|_| RenderError::Init("readback did not complete".to_owned()))?
+            .map_err(|error| RenderError::Init(error.to_string()))?;
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|error| RenderError::Init(error.to_string()))?;
+        // Strip the row padding so the capture is tightly packed RGBA8.
+        let mut pixels = Vec::with_capacity((unpadded * height) as usize);
+        for row in 0..height {
+            let start = (row * bytes_per_row) as usize;
+            let end = start + unpadded as usize;
+            if let Some(line) = mapped.get(start..end) {
+                pixels.extend_from_slice(line);
+            }
+        }
+        drop(mapped);
+        buffer.unmap();
+
+        Ok((
+            Capture {
+                width,
+                height,
+                pixels,
+            },
+            painted,
+        ))
+    }
+}
+
+fn scene(painted: &[Painted]) -> Scene {
+    let mut scene = Scene::new();
+    for box_ in painted {
+        let rect = Rect::new(
+            f64::from(box_.bounds.x),
+            f64::from(box_.bounds.y),
+            f64::from(box_.bounds.x) + f64::from(box_.bounds.size.width.get()),
+            f64::from(box_.bounds.y) + f64::from(box_.bounds.size.height.get()),
+        );
+        let radius = f64::from(box_.radius.left.get());
+        if let Some(background) = box_.background {
+            let brush = brush(background, box_.opacity);
+            if radius > 0.0 {
+                scene.fill(
+                    Fill::NonZero,
+                    Affine::IDENTITY,
+                    brush,
+                    None,
+                    &RoundedRect::from_rect(rect, radius),
+                );
+            } else {
+                scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &rect);
+            }
+        }
+        if let Some(border) = box_.border {
+            let stroke = vello::kurbo::Stroke::new(f64::from(border.width.left.get()));
+            let brush = brush(border.color, box_.opacity);
+            if radius > 0.0 {
+                scene.stroke(
+                    &stroke,
+                    Affine::IDENTITY,
+                    brush,
+                    None,
+                    &RoundedRect::from_rect(rect, radius),
+                );
+            } else {
+                scene.stroke(&stroke, Affine::IDENTITY, brush, None, &rect);
+            }
+        }
+    }
+    scene
+}
+
+fn brush(color: Color, opacity: f32) -> PenikoColor {
+    let alpha = f32::from(color.alpha()) / 255.0 * opacity.clamp(0.0, 1.0);
+    PenikoColor::from_rgba8(
+        color.red(),
+        color.green(),
+        color.blue(),
+        (alpha * 255.0).round() as u8,
+    )
+}
+
+/// Converts a logical length to device pixels at unit scale.
+pub fn pixels(length: Length) -> f64 {
+    f64::from(length.get())
+}
+
+/// A render pass failed.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum RenderError {
+    /// No GPU or software adapter was available.
+    #[error("no suitable GPU adapter is available")]
+    NoAdapter,
+    /// The device or renderer could not be initialized.
+    #[error("renderer initialization failed: {0}")]
+    Init(String),
+    /// The target had a zero extent.
+    #[error("the render target has a zero extent")]
+    ZeroSize,
+}

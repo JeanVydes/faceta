@@ -36,7 +36,7 @@ runtime_crates! {
     Core => "faceta-core" [Style, Layout],
     Style => "faceta-style" [],
     Layout => "faceta-layout" [Style],
-    Render => "faceta-render" [Core],
+    Render => "faceta-render" [Core, Style],
     Desktop => "faceta-desktop" [Core, Style, Layout, Render],
     Terminal => "faceta-terminal" [Core, Style, Layout],
     Headless => "faceta-headless" [Core, Style, Layout],

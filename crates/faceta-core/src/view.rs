@@ -83,4 +83,4 @@ pub enum ActionError {
 pub const REDACTED: &str = "[redacted]";
 
 /// Re-exported layout intent carried by every node.
-pub use faceta_layout::LayoutStyle;
+pub use faceta_layout::{Bounds, LayoutResult, LayoutStyle};

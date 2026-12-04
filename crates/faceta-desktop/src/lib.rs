@@ -1,8 +1,9 @@
 //! Desktop window host, input normalization, and native integration for Faceta.
 //!
-//! The winit event loop lives in [`presenter`], the portable input vocabulary
-//! in [`input`], and the surface state machine in [`surface`]. Handlers own
-//! the Faceta runtime, so no platform callback mutates application state.
+//! The winit event loop is owned by [`run`], the portable input vocabulary by
+//! [`InputEvent`], and the surface state machine by [`SurfaceLifecycle`].
+//! Handlers own the Faceta runtime, so no platform callback mutates
+//! application state.
 
 mod input;
 mod layout;
