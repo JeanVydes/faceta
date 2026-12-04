@@ -15,7 +15,7 @@
 //! cargo run -p faceta --features headless,terminal,inspect,desktop --example reference_app -- native
 //! ```
 
-use std::error::Error;
+use std::{error::Error, time::Duration};
 
 mod widgets;
 
@@ -93,6 +93,10 @@ const SESSIONS: [SessionEntry; 8] = [
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Message {
+    /// One chunk of the streamed assistant reply.
+    Chunk(&'static str),
+    /// Starts streaming the reply.
+    Stream,
     Typed(char),
     Backspace,
     Tab,
@@ -107,7 +111,19 @@ enum Effect {
     Send,
 }
 
+/// Chunks of the streamed reply, delivered one turn at a time.
+const CHUNKS: [&str; 5] = [
+    "The server sends a heartbeat every 10s, but ",
+    "stream.ts only reconnects on an error event. ",
+    "When the machine sleeps the socket goes ",
+    "half-open, so the client waits forever. ",
+    "Treating 25s of silence as failure fixes it.",
+];
+
 struct State {
+    reply: Field,
+    /// How many chunks have arrived.
+    streamed: usize,
     composer: Field,
     focus: usize,
     selected: usize,
@@ -117,6 +133,11 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            reply: Field::new(FieldOptions {
+                multiline: true,
+                ..FieldOptions::default()
+            }),
+            streamed: 0,
             composer: Field::new(FieldOptions {
                 placeholder: "Ask anything... \"Fix a TODO in the codebase\"".to_owned(),
                 multiline: true,
@@ -315,6 +336,28 @@ impl Application for ReferenceApp {
                 13,
             ))
             .child(label(key("heading"), "What's happening", TEXT, 15))
+            .child(
+                Node::new(key("reply"))
+                    .kind(NodeKind::new("message"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Vertical)
+                            .size(faceta::layout::Size::new(
+                                Dimension::Length(Length::units(560)),
+                                Dimension::Auto,
+                            ))
+                            .padding(Length::units(6)),
+                    )
+                    .style(
+                        Style::new()
+                            .background(CARD)
+                            .rounded(Length::units(6))
+                            .text(TextStyle::new().size(Length::units(13)).color(TEXT)),
+                    )
+                    .semantics(Semantics::new(
+                        SemanticRole::new("reference", "reply"),
+                        state.reply.display(),
+                    )),
+            )
             .child(label(
                 key("body"),
                 "The server sends a heartbeat every 10 seconds, but stream.ts only reconnects on an error event. When the machine sleeps, the TCP connection goes half-open: the browser never sees an error, so the client waits forever.",
@@ -441,6 +484,25 @@ impl Application for ReferenceApp {
         context: &mut Update<'_, Message, Effect>,
     ) {
         match message {
+            Message::Stream => {
+                if state.streamed < CHUNKS.len()
+                    && let Some(chunk) = CHUNKS.get(state.streamed)
+                    && context
+                        .schedule(Duration::from_millis(300), Message::Chunk(chunk))
+                        .is_err()
+                {
+                    // A full queue just delays the next chunk.
+                }
+            }
+            Message::Chunk(chunk) => {
+                let _ = state.reply.paste(chunk);
+                state.streamed = state.streamed.saturating_add(1);
+                if state.streamed < CHUNKS.len()
+                    && let Some(next) = CHUNKS.get(state.streamed)
+                {
+                    let _ = context.schedule(Duration::from_millis(300), Message::Chunk(next));
+                }
+            }
             Message::Typed(ch) => {
                 let _ = state.composer.apply(Edit::Insert(ch));
             }
@@ -553,10 +615,13 @@ fn native() -> Result<(), Box<dyn Error>> {
                 let size = style.size.unwrap_or(Length::units(14));
                 let color = style.color.unwrap_or(TEXT);
                 let label = semantics.name().to_owned();
-                let cache_key = format!("{label}|{}|{color:?}", size.get());
+                // Wrap at the node's own width, not a fixed one, so shaped
+                // lines match the solved box.
+                let available =
+                    Length::new((bounds.size.width.get() - 8.0).max(1.0)).unwrap_or(Length::ZERO);
+                let cache_key = format!("{label}|{}|{color:?}|{}", size.get(), available.get());
                 if !self.shaped.contains_key(&cache_key) {
-                    let Ok(shaped) = faceta::desktop::shape(&label, &style, Length::units(1000))
-                    else {
+                    let Ok(shaped) = faceta::desktop::shape(&label, &style, available) else {
                         continue;
                     };
                     self.shaped.insert(cache_key.clone(), shaped);
@@ -567,17 +632,28 @@ fn native() -> Result<(), Box<dyn Error>> {
                 let Some(font) = shaped.font.clone() else {
                     continue;
                 };
-                runs.push(faceta_render::TextRun {
-                    font,
-                    size: size.get(),
-                    color,
-                    glyphs: shaped
-                        .glyphs
-                        .iter()
-                        .map(|glyph| (glyph.id, glyph.x, glyph.y))
-                        .collect(),
-                    origin: (bounds.x + 3.0, bounds.y + 1.0),
-                });
+                // Group the shaped glyphs into lines by baseline so each
+                // line keeps its own origin and the run stays one draw call.
+                // (baseline, glyphs) grouped per shaped line.
+                type GlyphLine = (f32, Vec<(u16, f32, f32)>);
+                let mut lines: Vec<GlyphLine> = Vec::new();
+                for glyph in &shaped.glyphs {
+                    match lines.last_mut() {
+                        Some((baseline, glyphs)) if (*baseline - glyph.y).abs() < 0.5 => {
+                            glyphs.push((glyph.id, glyph.x, glyph.y));
+                        }
+                        _ => lines.push((glyph.y, vec![(glyph.id, glyph.x, glyph.y)])),
+                    }
+                }
+                for (baseline, glyphs) in lines {
+                    runs.push(faceta_render::TextRun {
+                        font: font.clone(),
+                        size: size.get(),
+                        color,
+                        glyphs,
+                        origin: (bounds.x + 4.0, bounds.y + baseline),
+                    });
+                }
             }
             runs
         }
@@ -585,6 +661,9 @@ fn native() -> Result<(), Box<dyn Error>> {
 
     impl DesktopHandler for Presenter {
         fn attached(&mut self, window: &std::sync::Arc<Window>) {
+            // Kick off the streamed reply; its chunks arrive on the clock.
+            let _ = self.host.submit(Command::Message(Message::Stream));
+            while matches!(self.host.step(), Ok(Some(_))) {}
             let size = window.inner_size();
             self.size = (size.width.max(1), size.height.max(1));
             self.renderer = faceta_render::GpuRenderer::attach(
@@ -625,6 +704,8 @@ fn native() -> Result<(), Box<dyn Error>> {
             if self.renderer.is_none() {
                 return;
             }
+            // Scheduled work fires as the clock advances; a frame is a tick.
+            while matches!(self.host.step(), Ok(Some(_))) {}
             let snapshot = self.host.runtime().snapshot();
             // Solve at the real window size so filled boxes match the surface.
             let viewport = Size::new(

@@ -328,6 +328,12 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
             }
             _ => {}
         }
+        // A presenter only draws on RedrawRequested, so every handled event
+        // asks for one more frame. A wait-based loop would otherwise show
+        // stale state after input.
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
