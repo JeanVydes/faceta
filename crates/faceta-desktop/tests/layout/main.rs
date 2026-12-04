@@ -218,3 +218,62 @@ fn a_filled_root_covers_the_viewport() -> Result<(), Box<dyn std::error::Error>>
     assert_eq!(bounds.size.height.get(), 200.0, "root fills height");
     Ok(())
 }
+
+#[test]
+fn children_never_exceed_a_fixed_width_container() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::{
+        identity::NodeKey,
+        runtime::{Application, Limits, Update},
+        view::Node,
+    };
+    use faceta_desktop::layout;
+
+    struct Long;
+    impl Application for Long {
+        type State = ();
+        type Message = ();
+        type Effect = ();
+        fn view(&self, (): &()) -> Vec<Node<()>> {
+            let child = Node::new(NodeKey::from_static("child")).semantics(Semantics::new(
+                SemanticRole::new("test", "label"),
+                "a very long label that should not overflow",
+            ));
+            vec![
+                Node::new(NodeKey::from_static("sidebar"))
+                    .layout(LayoutStyle::stack(1).size(Size::new(
+                        Dimension::Length(Length::units(120)),
+                        Dimension::Fill,
+                    )))
+                    .child(child),
+            ]
+        }
+        fn update(&self, (): &mut (), (): (), _: &mut Update<'_, (), ()>) {}
+    }
+
+    let host = Headless::new(Long, (), Limits::default())?;
+    let viewport = Size::new(Length::units(400), Length::units(200));
+    let solved = layout(&host.runtime().snapshot(), viewport)?;
+    let snapshot = host.runtime().snapshot();
+    let sidebar = snapshot
+        .find(&"/sidebar".parse()?)
+        .map(|node| node.id())
+        .ok_or("missing sidebar")?;
+    let child = snapshot
+        .find(&"/sidebar/child".parse()?)
+        .map(|node| node.id())
+        .ok_or("missing child")?;
+    let parent = solved
+        .bounds(sidebar)
+        .ok_or("missing sidebar bounds")?
+        .size
+        .width
+        .get();
+    let nested = solved
+        .bounds(child)
+        .ok_or("missing child bounds")?
+        .size
+        .width
+        .get();
+    assert!(nested <= parent, "child {nested} exceeds parent {parent}");
+    Ok(())
+}

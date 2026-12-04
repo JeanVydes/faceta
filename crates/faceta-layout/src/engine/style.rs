@@ -43,6 +43,15 @@ pub(super) fn convert(style: &LayoutStyle) -> Style {
         Flow::Flex(flex) => apply_flex(&mut result, *flex),
         Flow::Grid(grid) => {
             result.display = Display::Grid;
+            // An automatic column sized itself to its longest child, which
+            // lets text overflow a fixed-width container. CSS solves this with
+            // `minmax(0, 1fr)`; an implicit track does the same.
+            if grid.columns.is_empty() {
+                result.grid_auto_columns = vec![minmax(
+                    MinTrackSizingFunction::length(0.0),
+                    MaxTrackSizingFunction::fr(1.0),
+                )];
+            }
             result.grid_template_columns = grid.columns.iter().copied().map(track).collect();
             result.grid_template_rows = grid.rows.iter().copied().map(track).collect();
         }

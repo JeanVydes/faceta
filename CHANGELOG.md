@@ -41,5 +41,6 @@
 - Add a reference application written only with the public facade: author components, an editable field, a keyed list, a modal, and deferred work. The same definition runs headless, in the terminal, and in a native window; only the host changes.
 - Add CSS-style wrap modes (`Wrap`) to the text style and honor them while shaping.
 - Add `faceta-icon`, which defines icons as application-provided vector paths or font glyphs with no built-in catalog, and `Node::map_message` so a child component's message type composes into its parent.
+- Size implicit grid columns as `minmax(0, 1fr)`, so long text can no longer overflow a fixed-width container.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.
