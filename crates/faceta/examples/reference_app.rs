@@ -188,17 +188,17 @@ impl Application for ReferenceApp {
             view! {
                 Node::new(NodeKey::from_static("row"))
                     .kind(NodeKind::new("row"))
-                    .layout(LayoutStyle::flex(Axis::Horizontal)) => [
+                    .layout(LayoutStyle::flex(Axis::Horizontal).gap(Length::units(8))) => [
                         field,
                         Node::new(NodeKey::from_static("buttons"))
                             .kind(NodeKind::new("group"))
-                            .layout(LayoutStyle::flex(Axis::Horizontal))
+                            .layout(LayoutStyle::flex(Axis::Horizontal).gap(Length::units(4)))
                             .children(buttons),
                     ]
             },
             Node::new(NodeKey::from_static("list"))
                 .kind(NodeKind::new("list"))
-                .layout(LayoutStyle::flex(Axis::Vertical))
+                .layout(LayoutStyle::flex(Axis::Vertical).gap(Length::units(4)))
                 .children(items),
         ];
 
@@ -232,6 +232,14 @@ impl Application for ReferenceApp {
         vec![
             Node::new(NodeKey::from_static("app"))
                 .kind(NodeKind::new("app"))
+                .layout(LayoutStyle {
+                    size: faceta::layout::Size::new(
+                        faceta::layout::Dimension::Fill,
+                        faceta::layout::Dimension::Fill,
+                    ),
+                    padding: faceta::style::Insets::all(Length::units(8)),
+                    ..LayoutStyle::flex(Axis::Vertical)
+                })
                 .style(
                     Style::new()
                         .background(self.theme.color(ColorToken::Surface))
@@ -360,7 +368,10 @@ fn terminal() -> Result<(), Box<dyn Error>> {
 
     let mut host = Headless::new(ReferenceApp::new(), State::default(), Limits::default())?;
     let mut screen = Host::enter()?;
-    let viewport = Size::new(Length::units(80), Length::units(24));
+    // A terminal's logical unit is one cell, so the viewport is the real
+    // terminal size rather than a pixel estimate.
+    let (columns, rows) = crossterm_size();
+    let viewport = Size::new(Length::units(columns), Length::units(rows));
     loop {
         let snapshot = host.runtime().snapshot();
         let solved = layout(&snapshot, viewport)?;
@@ -368,8 +379,8 @@ fn terminal() -> Result<(), Box<dyn Error>> {
             &snapshot,
             &solved,
             FrameOptions {
-                width: 80,
-                height: 24,
+                width: columns,
+                height: rows,
                 capabilities: Capabilities::detect(),
                 background: None,
             },
@@ -403,11 +414,62 @@ fn native() -> Result<(), Box<dyn Error>> {
     struct Presenter {
         host: Headless<ReferenceApp>,
         renderer: Option<faceta_render::GpuRenderer>,
+        size: (u32, u32),
+        // Shaping is the expensive part, so it is cached per label.
+        shaped: std::collections::BTreeMap<String, faceta::desktop::TextLayout>,
+    }
+
+    impl Presenter {
+        /// Collects the text runs for every labelled node at its box origin.
+        fn text_runs(
+            &mut self,
+            snapshot: &faceta::core::runtime::Snapshot,
+            solved: &faceta::layout::LayoutResult<faceta::core::identity::NodeId>,
+        ) -> Vec<faceta_render::TextRun> {
+            use faceta::style::TextStyle;
+            let style = TextStyle::new().size(Length::units(14));
+            let mut runs = Vec::new();
+            for node in snapshot.nodes() {
+                let Some(semantics) = node.semantics() else {
+                    continue;
+                };
+                let Some(bounds) = solved.bounds(node.id()).copied() else {
+                    continue;
+                };
+                let label = semantics.name().to_owned();
+                if !self.shaped.contains_key(&label) {
+                    let Ok(shaped) = faceta::desktop::shape(&label, &style, Length::units(1000))
+                    else {
+                        continue;
+                    };
+                    self.shaped.insert(label.clone(), shaped);
+                }
+                let Some(shaped) = self.shaped.get(&label) else {
+                    continue;
+                };
+                let Some(font) = shaped.font.clone() else {
+                    continue;
+                };
+                runs.push(faceta_render::TextRun {
+                    font,
+                    size: 14.0,
+                    color: Color::rgb(244, 244, 245),
+                    glyphs: shaped
+                        .glyphs
+                        .iter()
+                        .map(|glyph| (glyph.id, glyph.x, glyph.y))
+                        .collect(),
+                    origin: (bounds.x + 2.0, bounds.y + 1.0),
+                });
+            }
+            runs
+        }
     }
 
     impl DesktopHandler for Presenter {
         fn attached(&mut self, window: &std::sync::Arc<Window>) {
             let size = window.inner_size();
+            self.size = (size.width.max(1), size.height.max(1));
             self.renderer = faceta_render::GpuRenderer::attach(
                 std::sync::Arc::clone(window),
                 size.width.max(1),
@@ -419,8 +481,9 @@ fn native() -> Result<(), Box<dyn Error>> {
         fn input(&mut self, event: InputEvent) {
             let portable = match event {
                 InputEvent::Resized { width, height, .. } => {
+                    self.size = (width.max(1.0) as u32, height.max(1.0) as u32);
                     if let Some(renderer) = self.renderer.as_mut() {
-                        renderer.resize(width.max(1.0) as u32, height.max(1.0) as u32);
+                        renderer.resize(self.size.0, self.size.1);
                     }
                     return;
                 }
@@ -442,16 +505,22 @@ fn native() -> Result<(), Box<dyn Error>> {
         }
 
         fn redraw(&mut self) {
-            let Some(renderer) = self.renderer.as_mut() else {
+            if self.renderer.is_none() {
                 return;
-            };
+            }
             let snapshot = self.host.runtime().snapshot();
             let viewport = Size::new(Length::units(320), Length::units(200));
             let Ok(solved) = faceta_desktop::layout(&snapshot, viewport) else {
                 return;
             };
             let painted = faceta_render::paint_boxes(&snapshot, &solved);
-            let _ = renderer.present(&faceta_render::scene(&painted));
+            let mut scene = faceta_render::scene(&painted);
+            for run in self.text_runs(&snapshot, &solved) {
+                faceta_render::draw_text(&mut scene, &run);
+            }
+            if let Some(renderer) = self.renderer.as_mut() {
+                let _ = renderer.present(&scene);
+            }
         }
     }
 
@@ -460,12 +529,20 @@ fn native() -> Result<(), Box<dyn Error>> {
         DesktopConfig {
             title: "Faceta reference app".to_owned(),
             size: (480, 320),
-            close_after: Some(Duration::from_millis(2500)),
+            // Stay open until the user closes the window.
+            close_after: None,
         },
         Presenter {
             host,
             renderer: None,
+            size: (480, 320),
+            shaped: std::collections::BTreeMap::new(),
         },
     )?;
     Ok(())
+}
+
+/// Returns the terminal size in cells, falling back to 80x24.
+fn crossterm_size() -> (u16, u16) {
+    faceta::terminal::terminal_size().unwrap_or((80, 24))
 }

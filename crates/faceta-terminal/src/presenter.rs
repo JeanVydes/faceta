@@ -35,8 +35,9 @@ impl Default for FrameOptions {
 
 /// Draws a snapshot into a cell grid.
 ///
-/// Boxes are converted from logical units to whole cells by rounding, so a
-/// fractional layout still lands on a stable grid.
+/// In a terminal one logical unit is one cell, and every node occupies at
+/// least one row so stacked children never overwrite each other. The layout
+/// should therefore be solved with a viewport in cells, not in pixels.
 pub fn draw(
     snapshot: &Snapshot,
     layout: &LayoutResult<faceta_core::identity::NodeId>,
@@ -75,7 +76,7 @@ pub fn draw(
 fn to_cells(bounds: Bounds) -> (u16, u16, u16, u16) {
     let x = bounds.x.max(0.0).round() as u16;
     let y = bounds.y.max(0.0).round() as u16;
-    let width = bounds.size.width.get().round() as u16;
-    let height = bounds.size.height.get().round() as u16;
-    (x, y, width.max(1), height.max(1))
+    let width = bounds.size.width.get().ceil().max(1.0) as u16;
+    let height = bounds.size.height.get().ceil().max(1.0) as u16;
+    (x, y, width, height)
 }

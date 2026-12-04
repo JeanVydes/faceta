@@ -221,3 +221,14 @@ pub fn encode(cells: &Cells, changed: &Diff, capabilities: Capabilities) -> Stri
     }
     output
 }
+
+/// Returns the terminal size in cells.
+///
+/// # Errors
+///
+/// Returns an I/O error when the size cannot be queried, for example when
+/// stdout is not a terminal.
+pub fn terminal_size() -> io::Result<(u16, u16)> {
+    let size = crossterm::terminal::size()?;
+    Ok(size)
+}
