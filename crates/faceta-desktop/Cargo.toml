@@ -7,5 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[dependencies]
+faceta-core.workspace = true
+faceta-layout = { workspace = true, features = ["engine"] }
+faceta-style.workspace = true
+thiserror.workspace = true
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+
+[dev-dependencies]
+faceta = { path = "../faceta", features = ["headless"] }
+
 [lints]
 workspace = true
