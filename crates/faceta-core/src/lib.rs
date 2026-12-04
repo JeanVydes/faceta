@@ -1,1 +1,8 @@
-//! Portable UI runtime, retained controls, and presentation contracts.
+//! Portable controls, identity, and the single-writer Faceta runtime.
+
+pub mod a11y;
+pub mod identity;
+pub mod interaction;
+pub mod runtime;
+pub mod text;
+pub mod view;
