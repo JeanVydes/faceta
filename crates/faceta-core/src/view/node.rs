@@ -73,6 +73,11 @@ impl<M> Node<M> {
         self
     }
 
+    /// Returns how many direct children the node has.
+    pub fn child_count(&self) -> usize {
+        self.children.len()
+    }
+
     /// Appends children in iteration order.
     pub fn children(mut self, children: impl IntoIterator<Item = Self>) -> Self {
         self.children.extend(children);
