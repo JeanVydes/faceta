@@ -19,4 +19,5 @@ mod reconcile;
 mod scheduling;
 mod stress;
 mod text;
+mod theming;
 mod transport;
