@@ -28,5 +28,6 @@
 - Add real IME geometry: caret and preedit rectangles computed from shaped text, preedit events forwarded by the host, and published performance targets.
 - Record frame timing for every presented frame, with optional GPU timer queries behind the `gpu-timing` feature.
 - Grow the action vocabulary to the full interaction set, allow several bindings per node, and add typed action payloads with `ActionWithMessage` dispatch.
+- Route pointer and keyboard input to those actions with an explicit interaction state: hover/leave, press/release, activation only on release over the pressed node, focus/blur, and cancellation on window blur.
 - Add managed effects: an update can plan host work, the runtime issues it only after the turn resolves coherently, and its completion returns as a later command with the operation identity. Stale completions are discarded.
 - Add deferred scheduling on the runtime clock, quiescence queries, and a headless host that performs effects from queued results and runs to quiescence without real time.

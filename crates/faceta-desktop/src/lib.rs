@@ -13,6 +13,7 @@ mod input;
 mod invalidation;
 mod layout;
 mod presenter;
+mod router;
 mod surface;
 mod text;
 
@@ -25,6 +26,7 @@ pub use layout::{MeasureError, layout, origin};
 pub use presenter::{
     AccessibilityRequest, Desktop, DesktopConfig, DesktopError, DesktopHandler, run,
 };
+pub use router::{Emitted, HitArea, Router, extent, topmost};
 pub use surface::{SurfaceError, SurfaceEvent, SurfaceLifecycle};
 pub use text::CaretRect as ImeArea;
 pub use text::{CaretRect, Line, TextError, TextLayout, caret, shape};

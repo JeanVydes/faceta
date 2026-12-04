@@ -1,5 +1,7 @@
 //! Dispatch, IME composition, and accessible projection.
 
+mod router;
+
 use faceta::core::interaction::Focus;
 use faceta::{
     core::{
