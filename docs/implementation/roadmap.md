@@ -58,7 +58,7 @@ Implement cell layout, resizing, colors and text styles by capability, wide and 
 
 ### P6. Whole-library 1.0 sign-off
 
-Progress: the platform matrix is recorded in [platforms](platforms.md), the RPC schema has compatibility fixtures, baseline turn benchmarks exist, and the conformance app runs in process. Remaining: native accessibility bridges, real IME geometry, and the macOS/Windows runs.
+Progress: the platform matrix is recorded in [platforms](../platform-support.md), the RPC schema has compatibility fixtures, baseline turn benchmarks exist, and the conformance app runs in process. Remaining: native accessibility bridges, real IME geometry, and the macOS/Windows runs.
 
 Use a reference application that exercises the complete public path from declaration to recovery and observation. Freeze the supported facade surface and publish a platform/feature matrix. Document integration, custom controls and presenters, accessibility, debugging, benchmarks, operations, migration, and extension contracts. Compile public examples from an external consumer. Run compatibility checks for exposed Rust API and versioned wire fixtures. Resolve product packaging and publishing before the release tag.
 

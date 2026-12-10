@@ -39,7 +39,7 @@ Facade features: `desktop`, `terminal`, `headless`, `inspect`, `components`, non
 | Incremental GPU raster reuse | Not implemented; see [docs/performance.md](docs/performance.md) |
 | macOS and Windows native behavior | Not certified |
 
-See the [supported platform matrix](docs/platforms.md) and the [implementation roadmap](docs/implementation/roadmap.md) for verified capabilities and remaining limitations.
+See the [supported platform matrix](docs/platform-support.md) and the [implementation roadmap](docs/implementation/roadmap.md) for verified capabilities and remaining limitations.
 
 Do not interpret architectural targets as completed features.
 
