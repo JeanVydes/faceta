@@ -18,6 +18,7 @@ use faceta_core::{
     runtime::Snapshot,
     view::{Bounds, LayoutResult, NodeSnapshot},
 };
+use faceta_layout::{ScrollNode, apply_scroll};
 use faceta_style::{Border, Color, Overflow, TextStyle, Weight};
 
 /// Options for one terminal frame.
@@ -185,39 +186,37 @@ fn inherited_background(
 
 /// Returns the visible area of a node, honoring the scroll of clipping ancestors.
 ///
-/// A node inside a scrolling viewport is translated by the offset and cut to the
-/// viewport's box, which is what the native presenter does with a clip layer.
+/// Scroll translation and clipping are the shared spatial step owned by
+/// `faceta-layout` (the desktop presenter applies the same function), so the
+/// terminal cannot drift into its own interpretation of `scroll`/`clips`. The
+/// projection is in cells, so the solver and the scroll step both work in the
+/// terminal's own unit.
+#[allow(clippy::too_many_arguments)]
 fn viewport(
     node: &NodeSnapshot,
     by_id: &BTreeMap<NodeId, &NodeSnapshot>,
     layout: &LayoutResult<NodeId>,
     options: FrameOptions,
 ) -> Option<(u16, u16, u16, u16)> {
-    let bounds = layout.bounds(node.id()).copied()?;
-    let (mut x, mut y, width, height) = to_cells(bounds)?;
-    let mut clip = (0, 0, options.width, options.height);
-    let mut current = Some(node.id());
-    // Walk outward, applying each clipping ancestor's scroll and box.
-    while let Some(id) = current {
-        let Some(entry) = by_id.get(&id) else {
-            break;
-        };
-        let Some(entry_bounds) = layout.bounds(id).copied() else {
-            break;
-        };
-        let Some((entry_x, entry_y, entry_width, entry_height)) = to_cells(entry_bounds) else {
-            break;
-        };
-        let scroll = entry.layout().scroll;
-        x = (i64::from(x) - scroll.width.round() as i64).max(0) as u16;
-        y = (i64::from(y) - scroll.height.round() as i64).max(0) as u16;
-        if entry.style().overflow == Overflow::Hidden || entry.layout().clips {
-            clip = intersect(clip, (entry_x, entry_y, entry_width, entry_height));
-        }
-        current = entry.parent();
-    }
+    let scrolled = apply_scroll(layout, &scroll_nodes(by_id));
+    let (x, y, width, height) = to_cells(scrolled.bounds(node.id()).copied()?)?;
+    let clip = (0, 0, options.width, options.height);
     let visible = intersect((x, y, width, height), clip);
     (visible.2 > 0 && visible.3 > 0).then_some(visible)
+}
+
+/// Describes every node's scroll and clip intent for the shared step.
+fn scroll_nodes(by_id: &BTreeMap<NodeId, &NodeSnapshot>) -> Vec<ScrollNode<NodeId>> {
+    by_id
+        .values()
+        .map(|node| {
+            let style = node.layout();
+            ScrollNode::new(node.id(), node.parent())
+                .scrolled(style.scroll)
+                .padded(style.padding)
+                .clipped(style.clips || node.style().overflow == Overflow::Hidden)
+        })
+        .collect()
 }
 
 /// Intersects two cell rectangles.

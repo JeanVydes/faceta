@@ -146,3 +146,72 @@ fn desktop_lays_out_the_shared_projection() -> Result<(), Box<dyn std::error::Er
     }
     Ok(())
 }
+
+#[test]
+fn terminal_honors_a_scrolled_container() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::{
+        core::{
+            identity::NodeKey,
+            runtime::{Application, Limits, Update},
+            view::{Node, NodeKind, SemanticRole, Semantics},
+        },
+        headless::Headless,
+    };
+    use faceta_terminal::layout as cell_layout;
+
+    struct Scrolled;
+    impl Application for Scrolled {
+        type State = ();
+        type Message = ();
+        type Effect = ();
+
+        fn view(&self, (): &()) -> Vec<Node<()>> {
+            let row = |key: &'static str| {
+                Node::new(NodeKey::from_static(key))
+                    .kind(NodeKind::new("row"))
+                    .semantics(Semantics::new(SemanticRole::new("shared", "row"), key))
+            };
+            vec![
+                Node::new(NodeKey::from_static("viewport"))
+                    .kind(NodeKind::new("viewport"))
+                    .layout(
+                        LayoutStyle::flex(Axis::Vertical)
+                            .size(Size::new(
+                                faceta::layout::Dimension::Length(Length::units(10)),
+                                faceta::layout::Dimension::Length(Length::units(2)),
+                            ))
+                            .scrolling(Size::new(0.0, 1.0)),
+                    )
+                    .children([row("first"), row("second"), row("third")]),
+            ]
+        }
+
+        fn update(&self, (): &mut (), (): (), _: &mut Update<'_, (), ()>) {}
+    }
+
+    let host = Headless::new(Scrolled, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let solved = cell_layout(&snapshot, Size::new(Length::units(20), Length::units(6)))?;
+    let cells = draw(
+        &snapshot,
+        &solved,
+        FrameOptions {
+            width: 20,
+            height: 6,
+            capabilities: faceta_terminal::Capabilities::FULL,
+            background: None,
+        },
+    );
+    let lines = cells.lines();
+    // The viewport is two rows tall and scrolled by one, so the first row is
+    // hidden and the content shifts up by exactly one cell.
+    assert!(
+        !lines.iter().any(|line| line.contains("first")),
+        "the scrolled-out row must not be drawn: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.contains("second")),
+        "{lines:?}"
+    );
+    Ok(())
+}
