@@ -1,0 +1,31 @@
+# Source-quality ratchet
+
+Review threshold: 300 physical lines per Rust file (enforced by
+`cargo xtask verify`, see `architecture/performance.md`).
+
+Every file above it must be listed here with its current limit. The limit is a
+ceiling, never a target: shrinking a file means lowering its number in the same
+change, and the check rejects any growth past the recorded value.
+
+Format: `path = limit`, one per line, paths relative to the repository root.
+
+total = 32798
+crates/faceta/examples/reference/main.rs = 1895
+crates/faceta/examples/reference/terminal.rs = 1041
+crates/faceta-render/src/gpu.rs = 934
+crates/faceta-desktop/tests/layout/main.rs = 553
+crates/faceta-inspect/src/codec.rs = 544
+crates/faceta-core/src/runtime/runner.rs = 509
+crates/faceta-svg/src/parse.rs = 507
+crates/faceta-core/src/input/router.rs = 470
+crates/faceta-desktop/src/text.rs = 463
+crates/faceta-inspect/src/server.rs = 459
+crates/faceta-desktop/src/presenter.rs = 452
+crates/faceta-style/src/visual.rs = 426
+crates/faceta-core/tests/evaluation/main.rs = 414
+crates/faceta/examples/reference/markdown.rs = 396
+crates/faceta-components/tests/components.rs = 324
+crates/faceta-core/src/runtime/evaluation.rs = 321
+crates/faceta-render/tests/render/main.rs = 319
+crates/faceta-terminal/src/presenter.rs = 309
+crates/faceta-layout/src/engine/tree.rs = 307

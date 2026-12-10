@@ -2,7 +2,9 @@
 
 mod dependencies;
 mod error;
+mod features;
 mod publication;
+mod source;
 
 use cargo_metadata::{MetadataCommand, semver::Version};
 
@@ -18,5 +20,7 @@ pub(super) fn verify() -> Result<Version, WorkspaceError> {
     let facade = dependencies::RuntimeCrate::Facade.find_in(&packages)?;
     publication::verify(&metadata.workspace_root, &packages, facade)?;
     dependencies::verify(&packages)?;
+    source::verify(&metadata.workspace_root)?;
+    features::verify(&packages)?;
     Ok(facade.version.clone())
 }
