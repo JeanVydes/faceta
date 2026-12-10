@@ -1,0 +1,277 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling thiserror v2.0.21
+   Compiling faceta-style v0.0.0 (/home/jean/Projects/faceta/crates/faceta-style)
+   Compiling faceta-layout v0.0.0 (/home/jean/Projects/faceta/crates/faceta-layout)
+   Compiling syn v3.0.10
+   Compiling thiserror-impl v2.0.21
+   Compiling faceta-core v0.0.0 (/home/jean/Projects/faceta/crates/faceta-core)
+    Finished `bench` profile [optimized] target(s) in 5.69s
+     Running benches/turn.rs (target/release/deps/turn-fae73e967da5f4ca)
+16 rows: 40.096µs per turn
+256 rows: 922.744µs per turn
+   Compiling cfg-if v1.0.5
+   Compiling once_cell v1.21.4
+   Compiling bitflags v2.13.2
+   Compiling smallvec v1.16.6
+   Compiling autocfg v1.5.1
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling serde_core v1.0.229
+   Compiling libc v0.2.191
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.3
+   Compiling serde v1.0.229
+   Compiling cfg_aliases v0.2.2
+   Compiling rustix v1.1.6
+   Compiling hashbrown v0.17.2
+   Compiling linux-raw-sys v0.12.1
+   Compiling libloading v0.8.9
+   Compiling log v0.4.35
+   Compiling indexmap v2.14.2
+   Compiling unicode-ident v1.0.27
+   Compiling pkg-config v0.3.34
+   Compiling libm v0.2.16
+   Compiling pin-project-lite v0.2.19
+   Compiling winnow v1.0.5
+   Compiling num-traits v0.2.19
+   Compiling zerocopy v0.8.66
+   Compiling stable_deref_trait v1.2.1
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling futures-core v0.3.34
+   Compiling wayland-sys v0.31.11
+   Compiling dlib v0.5.3
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling synstructure v0.14.0
+   Compiling toml_edit v0.25.21+spec-1.1.0
+   Compiling parking v2.2.1
+   Compiling enumflags2_derive v0.7.12
+   Compiling zerocopy-derive v0.8.66
+   Compiling proc-macro-crate v3.5.0
+   Compiling crossbeam-utils v0.8.23
+   Compiling slab v0.4.12
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.21
+   Compiling zerofrom-derive v0.1.8
+   Compiling bytemuck_derive v1.12.1
+   Compiling yoke-derive v0.8.4
+   Compiling thiserror v2.0.21
+   Compiling proc-macro2 v1.0.107
+   Compiling zerofrom v0.1.8
+   Compiling bytemuck v1.25.2
+   Compiling polling v3.12.0
+   Compiling yoke v0.8.4
+   Compiling quote v1.0.47
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.16
+   Compiling version_check v0.9.5
+   Compiling futures-io v0.3.34
+   Compiling static_assertions v1.1.0
+   Compiling fastrand v2.5.0
+   Compiling cc v1.12.0
+   Compiling zvariant_utils v4.2.0
+   Compiling enumflags2 v0.7.12
+   Compiling zcheapstr v1.4.0
+   Compiling concurrent-queue v2.5.0
+   Compiling zerovec-derive v0.11.7
+   Compiling event-listener v5.4.2
+   Compiling endi v1.1.1
+   Compiling wayland-backend v0.3.17
+   Compiling zvariant_derive v5.15.1
+   Compiling event-listener-strategy v0.5.4
+   Compiling futures-lite v2.7.0
+   Compiling zvariant v5.15.1
+   Compiling zerovec v0.11.9
+   Compiling displaydoc v0.2.7
+   Compiling arrayvec v0.7.9
+   Compiling allocator-api2 v0.2.22
+   Compiling hashbrown v0.16.1
+   Compiling font-types v0.12.7
+   Compiling zbus_names v4.3.5
+   Compiling async-io v2.6.0
+   Compiling memchr v2.8.3
+   Compiling downcast-rs v1.2.1
+   Compiling writeable v0.6.4
+   Compiling scoped-tls v1.0.1
+   Compiling quick-xml v0.41.0
+   Compiling errno v0.3.15
+   Compiling raw-window-handle v0.6.2
+   Compiling async-task v4.8.0
+   Compiling wayland-client v0.31.15
+   Compiling signal-hook-registry v1.4.8
+   Compiling wayland-scanner v0.31.11
+   Compiling tinystr v0.8.5
+   Compiling async-channel v2.5.0
+   Compiling uuid v1.29.3
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing-core v0.1.36
+   Compiling atomic-waker v1.1.2
+   Compiling litemap v0.8.3
+   Compiling rustc-hash v1.1.0
+   Compiling parking_lot_core v0.9.12
+   Compiling naga-types v30.0.2
+   Compiling tracing v0.1.44
+   Compiling piper v0.2.5
+   Compiling icu_locale_core v2.4.0
+   Compiling async-signal v0.2.14
+   Compiling potential_utf v0.1.6
+   Compiling zbus_xml v5.2.1
+   Compiling zerotrie v0.2.5
+   Compiling async-lock v3.5.0
+   Compiling slotmap v1.1.1
+   Compiling naga v30.0.2
+   Compiling unicode-width v0.2.3
+   Compiling bit-vec v0.9.1
+   Compiling ash v0.38.0+1.3.281
+   Compiling utf_types v1.0.0
+   Compiling scopeguard v1.2.0
+   Compiling lock_api v0.4.14
+   Compiling utf8_iter v1.1.0
+   Compiling bit-set v0.10.0
+   Compiling codespan-reporting v0.13.1
+   Compiling async-process v2.5.0
+   Compiling icu_provider v2.4.0
+   Compiling zbus-lockstep v0.5.2
+   Compiling blocking v1.7.0
+   Compiling async-executor v1.14.1
+   Compiling half v2.7.1
+   Compiling zbus_macros v5.19.0
+   Compiling async-broadcast v0.7.2
+   Compiling serde_repr v0.1.21
+   Compiling async-recursion v1.2.0
+   Compiling async-trait v0.1.92
+   Compiling ordered-stream v0.2.0
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling siphasher v1.0.4
+   Compiling hex v0.4.3
+   Compiling khronos-egl v6.0.0
+   Compiling rustix v0.38.44
+   Compiling linebender_resource_handle v0.1.1
+   Compiling thiserror v1.0.69
+   Compiling phf_shared v0.13.1
+   Compiling zbus v5.19.0
+   Compiling parking_lot v0.12.5
+   Compiling zbus-lockstep-macros v0.5.2
+   Compiling icu_collections v2.4.0
+   Compiling wgpu-types v30.0.2
+   Compiling thiserror-impl v1.0.69
+   Compiling memmap2 v0.9.12
+   Compiling wgpu-hal v30.0.2
+   Compiling rustc-hash v2.1.3
+   Compiling presser v0.3.1
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling simd-adler32 v0.3.10
+   Compiling linux-raw-sys v0.4.15
+   Compiling phf_generator v0.13.1
+   Compiling atspi-common v0.13.0
+   Compiling taffy v0.16.1
+   Compiling wgpu-naga-bridge v30.0.2
+   Compiling wayland-protocols v0.32.13
+   Compiling read-fonts v0.41.0
+   Compiling gpu-allocator v0.28.0
+   Compiling polycool v0.4.0
+   Compiling ordered-float v5.5.1
+   Compiling adler2 v2.0.1
+   Compiling profiling v1.0.18
+   Compiling crc32fast v1.5.6
+   Compiling renderdoc-sys v1.1.0
+   Compiling glow v0.17.0
+   Compiling getrandom v0.4.3
+   Compiling icu_normalizer_data v2.4.0
+   Compiling icu_segmenter_data v2.4.0
+   Compiling kurbo v0.13.1
+   Compiling calloop v0.13.0
+   Compiling faceta-layout v0.0.0 (/home/jean/Projects/faceta/crates/faceta-layout)
+   Compiling phf_macros v0.13.1
+   Compiling accesskit v0.24.1
+   Compiling read-fonts v0.46.0
+   Compiling euclid v0.22.14
+   Compiling ahash v0.8.15
+   Compiling x11-dl v2.21.0
+   Compiling wgpu-core v30.0.2
+   Compiling color v0.3.3
+   Compiling litrs v1.1.0
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling xcursor v0.3.12
+   Compiling xkeysym v0.2.1
+   Compiling cursor-icon v1.2.0
+   Compiling svg_fmt v0.4.5
+   Compiling wayland-csd-frame v0.3.0
+   Compiling guillotiere v0.7.0
+   Compiling wayland-cursor v0.31.14
+   Compiling document-features v0.2.12
+   Compiling peniko v0.6.1
+   Compiling vello_shaders v0.12.0
+   Compiling accesskit_consumer v0.38.0
+   Compiling icu_properties v2.4.0
+   Compiling phf v0.13.1
+   Compiling icu_locale_fallback v2.4.0
+   Compiling faceta-core v0.0.0 (/home/jean/Projects/faceta/crates/faceta-core)
+   Compiling calloop-wayland-source v0.3.0
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling miniz_oxide v0.9.1
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling atspi-proxies v0.13.0
+   Compiling gethostname v1.1.0
+   Compiling futures-macro v0.3.34
+   Compiling winit v0.30.13
+   Compiling wgpu v30.0.2
+   Compiling futures-task v0.3.34
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling parlance v0.1.1
+   Compiling x11rb-protocol v0.13.2
+   Compiling fontique v0.11.1
+   Compiling atspi v0.29.0
+   Compiling futures-util v0.3.34
+   Compiling skrifa v0.49.0
+   Compiling flate2 v1.1.11
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_segmenter v2.4.0
+   Compiling parley_data v0.11.1
+   Compiling accesskit_atspi_common v0.19.1
+   Compiling x11rb v0.13.2
+   Compiling vello_encoding v0.12.0
+   Compiling xkbcommon-dl v0.4.2
+   Compiling skrifa v0.44.0
+   Compiling harfrust v0.12.0
+   Compiling miniz_oxide v0.8.9
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling fdeflate v0.3.7
+   Compiling faceta-icon v0.0.0 (/home/jean/Projects/faceta/crates/faceta-icon)
+   Compiling smol_str v0.2.2
+   Compiling percent-encoding v2.3.2
+   Compiling dpi v0.1.2
+   Compiling png v0.18.1
+   Compiling parley v0.11.1
+   Compiling accesskit_unix v0.22.1
+   Compiling futures-intrusive v0.5.0
+   Compiling faceta-svg v0.0.0 (/home/jean/Projects/faceta/crates/faceta-svg)
+   Compiling vello v0.12.0
+   Compiling faceta-headless v0.0.0 (/home/jean/Projects/faceta/crates/faceta-headless)
+   Compiling pollster v0.4.0
+   Compiling faceta v0.0.0 (/home/jean/Projects/faceta/crates/faceta)
+   Compiling accesskit_winit v0.33.2
+   Compiling faceta-desktop v0.0.0 (/home/jean/Projects/faceta/crates/faceta-desktop)
+   Compiling faceta-render v0.0.0 (/home/jean/Projects/faceta/crates/faceta-render)
+    Finished `bench` profile [optimized] target(s) in 2m 19s
+     Running benches/layout.rs (target/release/deps/layout-4e188b6c0902f530)
+32 rows: full layout: 427.588µs per run (50 runs)
+32 rows: recomputed 0 reused 33 after a state change
+32 rows: cached solve: 3.523µs per run (50 runs)
+32 rows: compose: 2.935µs per run (50 runs)
+256 rows: full layout: 3.629644ms per run (50 runs)
+256 rows: recomputed 0 reused 257 after a state change
+256 rows: cached solve: 37.018µs per run (50 runs)
+256 rows: compose: 62.894µs per run (50 runs)
+   Compiling faceta-desktop v0.0.0 (/home/jean/Projects/faceta/crates/faceta-desktop)
+    Finished `bench` profile [optimized] target(s) in 0.49s
+     Running benches/shape.rs (target/release/deps/shape-06565848086361f7)
+shape 10 chars: 8.371µs per run
+shape 1000 chars: 214.808µs per run
+
+# Binary identity
+# faceta-core bench target: 9dcbd959ffa650dab6403f6d3602387752199a2b440e5b002c727a51b7742377
+# faceta-desktop layout bench: fc9682211d81e7b3361db482349eecef0adf89b2f9582fed0c07082fc05b3536
+# faceta-desktop shape bench:  45c373bf1ea66479aa236315e5bdfac3db5c5d2bd5f11c403c87e686668189ff

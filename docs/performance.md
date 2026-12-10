@@ -1,51 +1,62 @@
-# Performance
+# Performance methodology
 
-This page records measured baselines and the targets Faceta commits to. A target is only marked met when a benchmark on identified hardware meets it.
+Performance is an implementation requirement, not a marketing claim. This page defines how Faceta measures, records and reviews it.
 
-## Reference hardware
+## Recording a run
 
-Linux x86_64, AMD CPU, software or discrete Vulkan adapter, Rust 1.94.1, release profile (`cargo bench`).
+Every published number names:
 
-## Commands
+| Field | Where |
+| --- | --- |
+| Exact commit | `docs/benchmarks/<name>/environment.md` |
+| Binary digest | Same file, from the built bench executables |
+| Build profile | `bench` unless stated |
+| Toolchain | `rustc --version` |
+| Feature selection | Per crate, stated |
+| Operating system, CPU | `uname`, `/proc/cpuinfo` |
+| GPU and driver | Required for GPU numbers; absent means not measured |
+| Terminal emulator | Required for terminal numbers |
+| Workload configuration | The bench source that defines sizes |
+| Warm-up, sample count | Stated per harness |
+| Raw observations | `raw.txt` next to the environment |
+
+## Harnesses
 
 ```sh
-cargo bench -p faceta-core --bench turn
-cargo bench -p faceta-desktop --bench shape
-cargo bench -p faceta-desktop --bench layout
+cargo bench -p faceta-core --bench turn        # runtime turns, 16 and 256 rows
+cargo bench -p faceta-desktop --bench layout   # full vs cached layout, composition
+cargo bench -p faceta-desktop --bench shape    # text shaping
 ```
 
-## Targets
+They are dependency-free: each prints the mean cost per operation, so a change is a diff of the printed numbers under the same environment.
 
-| Area | Target | Measured | Status |
-| --- | --- | --- | --- |
-| Paint-only change | 0 layout recomputations | 0 | Met |
-| Cached solve, 32 rows | under 50 µs | ~2.9 µs | Met |
-| Cached solve, 256 rows | under 100 µs | ~31 µs | Met |
-| Full layout, 32 rows | under 1 ms | ~354 µs | Met |
-| Full layout, 256 rows | under 10 ms | ~3.0 ms | Met |
-| Shaping, 10 characters | under 20 µs | ~7 µs | Met |
-| Composition, 32 rows | under 10 µs | ~2.3 µs | Met |
-| Composition, 256 rows | under 100 µs | ~36 µs | Met |
-| Runtime turn, 16 rows | under 100 µs | ~36 µs | Met |
-| Runtime turn, 256 rows | under 2 ms | ~910 µs | Met |
+## What each stage means
 
-Targets are deliberately conservative: they are set at roughly twice the measured value so ordinary hardware variation does not fail them, while a real regression does.
+| Stage | Counted by | Not proof of |
+| --- | --- | --- |
+| Component evaluation | `ViewWork::evaluated` (body executions) | layout or paint savings |
+| Reconciliation | `Reconciled` counts from `Registry::reconcile` | that later stages skipped work |
+| Layout | Solver work from the layout owner (`SolveWork`) | that measurement was avoided |
+| Text measurement | Measurement closure calls | shaping cost |
+| Paint recording | `FrameWork::visited/invalidated` | raster reuse |
+| Rasterization | Actual raster group updates | presentation cost |
+| Composition | Damage regions applied | GPU execution time |
+| Submission | `FrameTiming::cpu`, `FrameTiming::gpu` when available | end-to-end latency |
 
-## What changed and why
+A dirty node is not a skipped node, and a skipped node is not a skipped GPU pixel. A claim names the counter that saw the work avoided.
 
-Two measurements drove the current numbers.
+## Correctness oracles
 
-- **Shaping was 150 µs per 10 characters** because every call recreated Parley's font and layout contexts, re-reading font files from disk. Caching them per thread brought it to ~7 µs, a 21× improvement.
-- **Layout re-ran the whole solve** even when nothing was invalid. A dependency-aware cache now skips the engine entirely when no node is dirty: a paint-only change costs microseconds instead of a full solve.
+Every optimization keeps a reference path:
 
-The remaining cost in a full solve is Taffy itself, which scales worse than linearly with the node count. Further work would need incremental solving inside Taffy rather than around it.
+- Full tree rebuild against incremental reconciliation.
+- Full layout solve against the persistent solver.
+- Full scene render against damage-limited composition.
+- Full cell-buffer reconstruction against the terminal diff.
+- Deterministic replay against a recorded interaction.
 
-## GPU timing
+A benchmark that is faster while disagreeing with its oracle is a regression, not an improvement.
 
-`GpuRenderer::last_timing` reports the wall-clock cost of the last presented frame. With the `gpu-timing` feature, Vello's own profiler scopes are summed into a GPU duration as well. The GPU figure depends on the adapter: a software adapter may report no timer queries at all, in which case `gpu` stays `None` rather than zero.
+## Current state
 
-## Not measured yet
-
-- Per-phase GPU breakdown (layout, paint recording, rasterization, composition).
-- Memory per revision, per patch, and per cache entry.
-- Terminal output volume under realistic diffs.
+Baseline numbers are in [docs/benchmarks/baseline](benchmarks/baseline/environment.md). GPU execution timing requires the `gpu-timing` feature and an adapter that reports timer queries; when it does not, `FrameTiming::gpu` is `None` rather than zero.
