@@ -5,12 +5,14 @@
 
 mod cache;
 mod compositor;
+mod fragment;
 mod paint;
 
 #[cfg(feature = "gpu")]
 mod gpu;
 
 pub use cache::{Cache, CacheStats};
+pub use fragment::{FragmentKey, FragmentPass, FragmentWork, retain};
 pub use compositor::{Frame, FrameWork, compose, compose_with_origin, full};
 pub use paint::{Capture, Image, Painted, Shape, TextRun, cull, damage, paint_boxes};
 

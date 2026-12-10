@@ -32,7 +32,7 @@ fn unchanged_revision_produces_no_damage() {
     let first = full(vec![painted(1, 0.0, Color::BLACK)]);
     let frame = compose(&first, &[painted(1, 0.0, Color::BLACK)]);
     assert!(frame.damage.is_empty());
-    assert_eq!(frame.work.rasterized, 0);
+    assert_eq!(frame.work.invalidated, 0);
     assert_eq!(frame.work.reused, 1);
 }
 

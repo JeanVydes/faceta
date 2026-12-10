@@ -3,6 +3,10 @@
 //! A presenter may skip intermediate revisions. The compositor therefore
 //! keeps the net change relative to the last revision it actually applied,
 //! including removed content and damage at both the old and the new bounds.
+//!
+//! The counters describe decisions this module actually makes. It decides
+//! which boxes need damage and which recorded paint is still valid; it does
+//! not rasterize anything, so it reports no rasterization.
 
 use faceta_core::view::Bounds;
 
@@ -11,13 +15,11 @@ use super::Painted;
 /// Counters for one composed revision.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameWork {
-    /// Nodes compared against the last applied revision.
+    /// Boxes compared against the last applied revision.
     pub visited: usize,
-    /// Nodes whose painted box changed.
+    /// Boxes whose painted content changed or appeared.
     pub invalidated: usize,
-    /// Nodes that were rasterized again.
-    pub rasterized: usize,
-    /// Nodes reused from the cache.
+    /// Boxes whose recorded paint was reused unchanged.
     pub reused: usize,
     /// Damage regions produced.
     pub regions: usize,
@@ -64,13 +66,11 @@ pub fn compose_with_origin(_previous: &Frame, displayed: &[Painted], next: &[Pai
             }
             Some(before) => {
                 work.invalidated = work.invalidated.saturating_add(1);
-                work.rasterized = work.rasterized.saturating_add(1);
                 damage.push(before.bounds);
                 damage.push(painted.bounds);
             }
             None => {
                 work.invalidated = work.invalidated.saturating_add(1);
-                work.rasterized = work.rasterized.saturating_add(1);
                 damage.push(painted.bounds);
             }
         }
@@ -96,7 +96,6 @@ pub fn full(painted: Vec<Painted>) -> Frame {
         work: FrameWork {
             visited: painted.len(),
             invalidated: painted.len(),
-            rasterized: painted.len(),
             reused: 0,
             regions: painted.len(),
         },

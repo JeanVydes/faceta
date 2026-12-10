@@ -2,6 +2,7 @@
 //!
 //! Each test creates its own GPU device, so they run one at a time.
 
+mod fragments;
 mod incremental;
 
 use faceta::{

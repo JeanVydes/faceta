@@ -113,7 +113,7 @@ fn main() {
         });
         measure(&format!("{count} rows: compose"), 50, || {
             frame = compose(&frame, &paint_boxes(&runtime.snapshot(), &after));
-            frame.work.rasterized
+            frame.work.invalidated
         });
     }
 }
