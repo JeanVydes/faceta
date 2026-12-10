@@ -84,17 +84,17 @@ fn main() {
         };
         let viewport = Size::new(Length::units(800), Length::units(600));
         let mut cache = LayoutCache::new();
-        let first = layout(&runtime.snapshot(), viewport);
-        let Ok(first) = first else {
+        let Ok((first, _)) = cache.solve(&runtime.snapshot(), viewport) else {
             println!("layout failed");
             return;
         };
         measure(&format!("{count} rows: full layout"), 50, || {
             layout(&runtime.snapshot(), viewport)
         });
-        cache.store(&runtime.snapshot(), viewport, &first);
 
         let mut frame = faceta_render::full(paint_boxes(&runtime.snapshot(), &first));
+        // Ten state changes edit the text of every row, so each one dirties the
+        // leaves that measure it and their ancestors.
         for _ in 0..10 {
             let _ = runtime.submit(Command::Message(()));
             let _ = runtime.step(Duration::ZERO);
@@ -105,12 +105,21 @@ fn main() {
             return;
         };
         println!(
-            "{count} rows: recomputed {} reused {} after a state change",
-            work.recomputed, work.reused
+            "{count} rows: computed {} reused {} measured {} after ten text edits",
+            work.computed, work.reused, work.measured
         );
         measure(&format!("{count} rows: cached solve"), 50, || {
             cache.solve(&runtime.snapshot(), viewport)
         });
+        let mut repeat_solves = 0_usize;
+        measure(&format!("{count} rows: repeat solve"), 50, || {
+            if let Ok((_, work)) = cache.solve(&runtime.snapshot(), viewport)
+                && work.solver_ran
+            {
+                repeat_solves = repeat_solves.saturating_add(1);
+            }
+        });
+        println!("{count} rows: {repeat_solves}/50 repeat solves ran the solver");
         measure(&format!("{count} rows: compose"), 50, || {
             frame = compose(&frame, &paint_boxes(&runtime.snapshot(), &after));
             frame.work.invalidated

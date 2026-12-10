@@ -29,11 +29,20 @@ fn painted(slot: usize, x: f32, color: Color) -> Painted {
 
 #[test]
 fn unchanged_boxes_retain_their_fragments() {
-    let first = retain(&[], &[painted(1, 0.0, Color::BLACK), painted(2, 20.0, Color::BLACK)]);
+    let first = retain(
+        &[],
+        &[
+            painted(1, 0.0, Color::BLACK),
+            painted(2, 20.0, Color::BLACK),
+        ],
+    );
     assert_eq!(first.work.recorded, 2);
     let second = retain(
         &first.retained,
-        &[painted(1, 0.0, Color::BLACK), painted(2, 20.0, Color::BLACK)],
+        &[
+            painted(1, 0.0, Color::BLACK),
+            painted(2, 20.0, Color::BLACK),
+        ],
     );
     assert_eq!(
         second.work,
@@ -48,10 +57,19 @@ fn unchanged_boxes_retain_their_fragments() {
 
 #[test]
 fn a_changed_property_records_only_that_fragment() {
-    let first = retain(&[], &[painted(1, 0.0, Color::BLACK), painted(2, 20.0, Color::BLACK)]);
+    let first = retain(
+        &[],
+        &[
+            painted(1, 0.0, Color::BLACK),
+            painted(2, 20.0, Color::BLACK),
+        ],
+    );
     let second = retain(
         &first.retained,
-        &[painted(1, 0.0, Color::BLACK), painted(2, 20.0, Color::rgb(255, 0, 0))],
+        &[
+            painted(1, 0.0, Color::BLACK),
+            painted(2, 20.0, Color::rgb(255, 0, 0)),
+        ],
     );
     assert_eq!(second.work.retained, 1);
     assert_eq!(second.work.recorded, 1);
@@ -59,7 +77,13 @@ fn a_changed_property_records_only_that_fragment() {
 
 #[test]
 fn removed_boxes_release_their_fragments() {
-    let first = retain(&[], &[painted(1, 0.0, Color::BLACK), painted(2, 20.0, Color::BLACK)]);
+    let first = retain(
+        &[],
+        &[
+            painted(1, 0.0, Color::BLACK),
+            painted(2, 20.0, Color::BLACK),
+        ],
+    );
     let second = retain(&first.retained, &[painted(1, 0.0, Color::BLACK)]);
     assert_eq!(second.work.removed, 1);
     assert_eq!(second.retained.len(), 1);

@@ -84,10 +84,7 @@ pub fn retain(previous: &[FragmentKey], next: &[Painted]) -> FragmentPass {
     for painted in next {
         work.visited = work.visited.saturating_add(1);
         let key = FragmentKey::new(painted);
-        match previous
-            .iter()
-            .find(|before| before.node() == key.node())
-        {
+        match previous.iter().find(|before| before.node() == key.node()) {
             Some(before) if before.painted() == key.painted() => {
                 work.retained = work.retained.saturating_add(1);
                 retained.push(before.clone().with_generation(key.generation));

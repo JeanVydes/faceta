@@ -16,4 +16,6 @@ pub use style::{Dimension, Distribution, Flex, Flow, Grid, LayoutStyle, Position
 #[cfg(feature = "engine")]
 mod engine;
 #[cfg(feature = "engine")]
-pub use engine::{LayoutError, SolverError, solve};
+pub use engine::{
+    LayoutError, LayoutTree, ScrollNode, SolveWork, SolverError, Synced, apply_scroll, solve,
+};

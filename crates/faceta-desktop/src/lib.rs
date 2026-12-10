@@ -29,13 +29,14 @@ pub use accessibility::{Element, focused_tree, project, tree_update, tree_update
 pub use caret_paint::paint_caret;
 pub use dispatch::{Dispatch, EditIntent, Intent, Source, from_input, tab};
 pub use faceta_core::input::hit_areas as core_hit_areas;
+pub use faceta_layout::{ScrollNode, SolveWork, Synced};
 #[cfg(feature = "gpu")]
 pub use faceta_render;
 pub use frame::{Clock, FrameCache, FrameLayout, hit_areas, interactions};
 pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
 pub use invalidation::{LayoutCache, LayoutWork};
-pub use layout::{MeasureError, layout, origin};
+pub use layout::{MeasureError, layout, origin, scroll};
 pub use overlay::{Overlay, OverlayKind, Overlays, PressOutcome};
 pub use presenter::{
     AccessibilityRequest, Desktop, DesktopConfig, DesktopError, DesktopHandler, run,

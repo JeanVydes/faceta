@@ -1,5 +1,7 @@
 //! Reference layout and text shaping without a window.
 
+mod incremental;
+
 use faceta::{
     core::{
         identity::NodeKey,
@@ -102,15 +104,15 @@ fn paint_only_changes_reuse_every_layout_box() -> Result<(), Box<dyn std::error:
     let mut host = Headless::new(Styled, false, Limits::default())?;
     let viewport = Size::new(Length::units(100), Length::units(100));
     let mut cache = LayoutCache::new();
-    let first = layout(&host.runtime().snapshot(), viewport)?;
-    cache.store(&host.runtime().snapshot(), viewport, &first);
+    cache.solve(&host.runtime().snapshot(), viewport)?;
 
     host.submit(Command::Message(()))?;
     host.step()?;
     let snapshot = host.runtime().snapshot();
-    let second = layout(&snapshot, viewport)?;
-    let work = cache.store(&snapshot, viewport, &second);
-    assert_eq!(work.recomputed, 0, "a paint-only change must not relayout");
+    let (_, work) = cache.solve(&snapshot, viewport)?;
+    assert!(!work.solver_ran, "a paint-only change must not relayout");
+    assert_eq!(work.computed, 0);
+    assert_eq!(work.measured, 0);
     assert!(work.reused >= 2);
     Ok(())
 }
@@ -290,16 +292,18 @@ fn a_layout_change_invalidates_the_subtree() -> Result<(), Box<dyn std::error::E
     let mut host = Headless::new(Resizing, false, Limits::default())?;
     let viewport = Size::new(Length::units(100), Length::units(100));
     let mut cache = LayoutCache::new();
-    let first = layout(&host.runtime().snapshot(), viewport)?;
-    cache.store(&host.runtime().snapshot(), viewport, &first);
+    cache.solve(&host.runtime().snapshot(), viewport)?;
 
     host.submit(Command::Message(()))?;
     host.step()?;
     let snapshot = host.runtime().snapshot();
-    let second = layout(&snapshot, viewport)?;
-    let work = cache.store(&snapshot, viewport, &second);
-    assert_eq!(work.recomputed, 1, "only the resized label is recomputed");
-    assert_eq!(work.reused, 1, "the panel is reused");
+    let (solved, work) = cache.solve(&snapshot, viewport)?;
+    let reference = layout(&snapshot, viewport)?;
+    for (id, bounds) in reference.iter() {
+        assert_eq!(solved.bounds(*id), Some(bounds), "incremental box differs");
+    }
+    assert!(work.solver_ran, "a layout change must run the solver");
+    assert!(work.computed >= 1, "the resized subtree is recomputed");
     Ok(())
 }
 
