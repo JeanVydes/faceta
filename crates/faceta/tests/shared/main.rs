@@ -12,7 +12,7 @@ use faceta::{
     },
     headless::Headless,
     layout::{Axis, LayoutStyle, Length, Size},
-    style::{Color, Style},
+    style::{Border, Color, Style},
 };
 use faceta_desktop::layout;
 use faceta_terminal::{Cells, FrameOptions, draw};
@@ -37,7 +37,11 @@ impl Application for Shared {
         let button = Node::new(self.trigger.clone())
             .kind(NodeKind::new("button"))
             .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(2)))
-            .style(Style::new().background(Color::rgb(37, 99, 235)))
+            .style(
+                Style::new()
+                    .background(Color::rgb(37, 99, 235))
+                    .border(Border::all(Length::units(1), Color::rgb(1, 2, 3))),
+            )
             .semantics(
                 Semantics::new(BUTTON, format!("presses {}", state.presses))
                     .bind(Action::Activate, || ()),
@@ -102,6 +106,33 @@ fn terminal_draws_the_shared_projection() -> Result<(), Box<dyn std::error::Erro
         lines.iter().any(|line| line.contains("presses 0")),
         "{lines:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn terminal_borders_use_box_glyphs_with_an_ascii_fallback() -> Result<(), Box<dyn std::error::Error>>
+{
+    let snapshot = snapshot()?;
+    let viewport = Size::new(Length::units(20), Length::units(4));
+    let solved = layout(&snapshot, viewport)?;
+    let frame = |capabilities| {
+        draw(
+            &snapshot,
+            &solved,
+            FrameOptions {
+                width: 20,
+                height: 4,
+                capabilities,
+                background: None,
+            },
+        )
+        .lines()
+    };
+    let unicode = frame(faceta_terminal::Capabilities::FULL);
+    assert!(unicode.iter().any(|line| line.contains('┌')), "{unicode:?}");
+    let plain = frame(faceta_terminal::Capabilities::PLAIN);
+    assert!(plain.iter().any(|line| line.contains('+')), "{plain:?}");
+    assert!(!plain.iter().any(|line| line.contains('┌')), "{plain:?}");
     Ok(())
 }
 

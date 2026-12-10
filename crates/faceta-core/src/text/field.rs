@@ -97,6 +97,15 @@ impl Field {
         value.to_owned()
     }
 
+    /// Returns the caret byte offset in the masked or plain display text.
+    pub fn display_caret(&self) -> usize {
+        if self.options.sensitive {
+            self.value()[..self.caret()].chars().count() * '•'.len_utf8()
+        } else {
+            self.caret()
+        }
+    }
+
     /// Reports whether the field is showing its placeholder.
     pub fn is_placeholder(&self) -> bool {
         self.value().is_empty() && !self.options.placeholder.is_empty()

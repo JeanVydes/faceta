@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Align the native chat example with `Chat.html`, including the centered conversation and composer, icon-only controls, and fenced code blocks. Preserve sRGB colors when presenting GPU frames and use the same rich-text metrics for measurement and painting.
+
 - Establish the Cargo workspace with a thin Faceta facade and separate core, style, layout, GPU renderer, desktop, terminal, headless, and inspection crates.
 - Extract the component-agnostic style vocabulary into `faceta-style` and keep `faceta-layout` focused on spatial intent. `Axis` and `Align` now live in style because text and overlays share them. `Node` now carries layout and appearance separately, and `LayoutStyle` adds self alignment and absolute placement. Remove the built-in widget catalog in favor of composition from nodes.
 - Document the portable control model, GPU desktop priority, and headless and terminal milestones.

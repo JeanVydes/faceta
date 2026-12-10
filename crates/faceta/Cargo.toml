@@ -23,8 +23,10 @@ desktop = ["dep:faceta-desktop", "faceta-desktop/gpu"]
 terminal = ["dep:faceta-terminal"]
 headless = ["dep:faceta-headless"]
 inspect = ["dep:faceta-inspect"]
+components = ["dep:faceta-components"]
 
 [dependencies]
+faceta-components = { workspace = true, optional = true }
 faceta-core.workspace = true
 faceta-layout.workspace = true
 faceta-icon.workspace = true
@@ -34,6 +36,13 @@ faceta-desktop = { workspace = true, optional = true }
 faceta-terminal = { workspace = true, optional = true }
 faceta-headless = { workspace = true, optional = true }
 faceta-inspect = { workspace = true, optional = true }
+
+[dev-dependencies]
+arboard = { version = "3.6.1", default-features = false }
+
+[[example]]
+name = "streaming"
+required-features = ["headless", "desktop"]
 
 [[example]]
 name = "headless_counter"
@@ -46,7 +55,7 @@ required-features = ["headless", "inspect"]
 [[example]]
 name = "reference_app"
 path = "examples/reference/main.rs"
-required-features = ["headless", "inspect", "desktop"]
+required-features = ["components", "headless", "inspect"]
 
 [[test]]
 name = "consumer"

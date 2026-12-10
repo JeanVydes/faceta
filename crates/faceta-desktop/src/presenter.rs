@@ -48,6 +48,11 @@ pub trait DesktopHandler {
     /// `window` in [`DesktopHandler::attached`] and presents here.
     fn redraw(&mut self) {}
 
+    /// Deadline for the next animation frame or application timer.
+    fn next_redraw(&self) -> Option<Instant> {
+        None
+    }
+
     /// Receives the created window before the first redraw.
     ///
     /// This is where a presenter creates its surface and configures the swap
@@ -325,8 +330,9 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
                 self.drain_accessibility();
                 self.handler.redraw();
                 self.publish_tree();
+                return;
             }
-            _ => {}
+            _ => return,
         }
         // A presenter only draws on RedrawRequested, so every handled event
         // asks for one more frame. A wait-based loop would otherwise show
@@ -343,7 +349,24 @@ impl<H: DesktopHandler> ApplicationHandler for Desktop<H> {
             self.transition(SurfaceEvent::Closing);
             self.handler.closing();
             event_loop.exit();
+            return;
         }
+        let now = Instant::now();
+        let frame = self.handler.next_redraw();
+        let frame_due = frame.is_some_and(|deadline| deadline <= now);
+        if frame_due && let Some(window) = &self.window {
+            window.request_redraw();
+        }
+        let close = self
+            .config
+            .close_after
+            .and_then(|limit| self.started.checked_add(limit));
+        let next = frame
+            .filter(|deadline| *deadline > now)
+            .into_iter()
+            .chain(close)
+            .min();
+        event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }
 

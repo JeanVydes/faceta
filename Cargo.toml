@@ -19,6 +19,7 @@ rust-version = "1.94.1"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+faceta-components = { path = "crates/faceta-components" }
 faceta-core = { path = "crates/faceta-core" }
 faceta-desktop = { path = "crates/faceta-desktop" }
 faceta-headless = { path = "crates/faceta-headless" }

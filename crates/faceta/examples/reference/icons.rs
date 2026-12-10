@@ -6,17 +6,31 @@
 
 use faceta::{desktop::faceta_render, icon::Path, layout::Bounds, style::Color, svg::Svg};
 
-use crate::palette::MUTE;
-
-/// The icon markup used by the sidebar and header.
-const SOURCES: [(&str, &str); 4] = [
+/// The icon markup, mirroring the inline SVGs in Chat.html.
+const SOURCES: &[(&str, &str)] = &[
+    (
+        "plus",
+        r#"<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>"#,
+    ),
+    (
+        "chevron",
+        r#"<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>"#,
+    ),
+    (
+        "up",
+        r#"<svg viewBox="0 0 24 24"><path d="M7 11l4-8a2 2 0 012 2v4h6a2 2 0 012 2l-1 7a2 2 0 01-2 2H7zM3 11h4v10H3z"/></svg>"#,
+    ),
+    (
+        "down",
+        r#"<svg viewBox="0 0 24 24"><path d="M17 13l-4 8a2 2 0 01-2-2v-4H5a2 2 0 01-2-2l1-7a2 2 0 012-2h12zM21 3h-4v10h4z"/></svg>"#,
+    ),
+    (
+        "re",
+        r#"<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg>"#,
+    ),
     (
         "sidebar",
         r#"<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>"#,
-    ),
-    (
-        "search",
-        r#"<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>"#,
     ),
     (
         "compose",
@@ -24,7 +38,27 @@ const SOURCES: [(&str, &str); 4] = [
     ),
     (
         "sun",
-        r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2"/></svg>"#,
+        r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>"#,
+    ),
+    (
+        "attach",
+        r#"<svg viewBox="0 0 24 24"><path d="M21 12l-8.5 8.5a5 5 0 01-7-7L14 5a3.3 3.3 0 014.7 4.7L10 18.4a1.7 1.7 0 01-2.4-2.4L15 8.6"/></svg>"#,
+    ),
+    (
+        "mic",
+        r#"<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>"#,
+    ),
+    (
+        "send",
+        r#"<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>"#,
+    ),
+    (
+        "spark",
+        r#"<svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/></svg>"#,
+    ),
+    (
+        "copy",
+        r#"<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg>"#,
     ),
 ];
 
@@ -62,9 +96,6 @@ impl Default for Set {
     }
 }
 
-/// The icon size in logical units, matching the reference's `18px`.
-pub const ICON_SIZE: f32 = 18.0;
-
 /// Builds stroked shapes for one icon at an origin.
 pub fn shapes(
     icon: &[Path],
@@ -82,14 +113,18 @@ pub fn shapes(
         .collect()
 }
 
-/// Draws the sidebar icon set down the left edge of a bounds.
-pub fn draw(set: &Set, bounds: Bounds, size: f32) -> Vec<faceta_render::Shape> {
-    let mut result = Vec::new();
-    let names = ["sidebar", "search", "compose", "sun"];
-    for (index, name) in names.iter().enumerate() {
-        let y = bounds.y + 10.0 + index as f32 * 34.0;
-        let x = bounds.x + bounds.size.width.get() - size - 12.0;
-        result.extend(shapes(set.get(name), (x, y), size, MUTE));
-    }
-    result
+/// Draws one icon centered in a box.
+pub fn draw(
+    set: &Set,
+    name: &str,
+    bounds: Bounds,
+    size: f32,
+    color: Color,
+) -> Vec<faceta_render::Shape> {
+    let size = size.min(bounds.size.width.get());
+    let origin = (
+        bounds.x + (bounds.size.width.get() - size) / 2.0,
+        bounds.y + (bounds.size.height.get() - size) / 2.0,
+    );
+    shapes(set.get(name), origin, size, color)
 }

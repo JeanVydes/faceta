@@ -26,6 +26,7 @@ pub(crate) struct Properties<M> {
     pub(crate) layout: LayoutStyle,
     pub(crate) style: Style,
     pub(crate) content: Option<super::RichText>,
+    pub(crate) caret: Option<usize>,
     pub(crate) interaction: super::Interaction,
     pub(crate) semantics: Option<Semantics<M>>,
 }
@@ -40,6 +41,7 @@ impl<M> Node<M> {
                 layout: LayoutStyle::default(),
                 style: Style::new(),
                 content: None,
+                caret: None,
                 interaction: super::Interaction::REST,
                 semantics: None,
             },
@@ -83,6 +85,12 @@ impl<M> Node<M> {
         self
     }
 
+    /// Sets the caret byte offset in displayed text when this node has focus.
+    pub fn text_caret(mut self, offset: usize) -> Self {
+        self.properties.caret = Some(offset);
+        self
+    }
+
     /// Attaches an accessible description and optional action bindings.
     pub fn semantics(mut self, semantics: Semantics<M>) -> Self {
         self.properties.semantics = Some(semantics);
@@ -111,6 +119,7 @@ impl<M> Node<M> {
                 layout: self.properties.layout,
                 style: self.properties.style,
                 content: self.properties.content,
+                caret: self.properties.caret,
                 interaction: self.properties.interaction,
                 semantics: self
                     .properties
@@ -142,11 +151,15 @@ impl<M> Properties<M> {
         self.semantics.as_ref().map(Semantics::snapshot)
     }
 
-    pub(crate) fn message(&self, action: Action) -> Result<M, ActionError> {
+    pub(crate) fn message(
+        &self,
+        action: Action,
+        payload: &crate::runtime::Payload,
+    ) -> Result<M, ActionError> {
         self.semantics
             .as_ref()
             .ok_or(ActionError::Unsupported)?
-            .message(action)
+            .message(action, payload)
     }
 
     pub(crate) fn snapshot(
@@ -165,6 +178,7 @@ impl<M> Properties<M> {
                 layout: self.layout.clone(),
                 style: self.style.clone(),
                 content: self.content.clone(),
+                caret: self.caret,
                 semantics: self.semantics.as_ref().map(Semantics::snapshot),
                 dirty,
             },

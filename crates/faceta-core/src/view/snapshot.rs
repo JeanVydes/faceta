@@ -58,6 +58,7 @@ pub(super) struct Parts {
     pub(super) interaction: Interaction,
     pub(super) layout: LayoutStyle,
     pub(super) style: Style,
+    pub(super) caret: Option<usize>,
     pub(super) content: Option<super::RichText>,
     pub(super) semantics: Option<SemanticSnapshot>,
     pub(super) dirty: Dirty,
@@ -72,6 +73,7 @@ pub struct NodeSnapshot {
     layout: LayoutStyle,
     style: Style,
     content: Option<super::RichText>,
+    caret: Option<usize>,
     semantics: Option<SemanticSnapshot>,
     dirty: Dirty,
     interaction: Interaction,
@@ -114,6 +116,7 @@ impl NodeSnapshot {
             layout: parts.layout,
             style: parts.style,
             content: parts.content,
+            caret: parts.caret,
             semantics: parts.semantics,
             dirty: parts.dirty,
             interaction: parts.interaction,
@@ -162,6 +165,11 @@ impl NodeSnapshot {
             .map_or("", |semantics| semantics.name())
     }
 
+    /// Returns the caret byte offset in the displayed text, if editable.
+    pub fn text_caret(&self) -> Option<usize> {
+        self.caret
+    }
+
     /// Returns semantics if the author attached them to this node.
     pub fn semantics(&self) -> Option<&SemanticSnapshot> {
         self.semantics.as_ref()
@@ -184,6 +192,7 @@ impl NodeSnapshot {
             && self.layout == other.layout
             && self.style == other.style
             && self.content == other.content
+            && self.caret == other.caret
             && self.semantics == other.semantics
             && self.interaction == other.interaction
     }

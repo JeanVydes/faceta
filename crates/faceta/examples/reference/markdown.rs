@@ -3,18 +3,20 @@
 //! This lives in the app, not the framework: Faceta provides rich text spans
 //! and structural nodes, and parsing markdown is an application concern. The
 //! parser is deliberately small: headings, paragraphs, lists, inline bold and
-//! code, and fenced code blocks.
+//! code, and fenced code blocks with a header row.
+
+use std::str::FromStr;
 
 use faceta::{
     core::{
         identity::NodeKey,
         view::{Node, NodeKind, RichText, SemanticRole, Semantics},
     },
-    layout::{Axis, LayoutStyle, Length},
+    layout::{Axis, Dimension, LayoutStyle, Length, Size},
     style::{Color, Style, TextStyle, Weight},
 };
 
-use crate::palette::{CODE, MUTE, TEXT};
+use crate::palette::{CODE_HEADER, CODE_TEXT, MUTE, TEXT, USER};
 
 /// One parsed block of a markdown document.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,9 +129,17 @@ pub fn inline(text: &str) -> Vec<Inline> {
     spans
 }
 
+/// A key from a prefix and an index, so long documents keep unique keys.
+fn indexed(prefix: &str, index: usize) -> NodeKey {
+    NodeKey::from_str(&format!("{prefix}-{index}")).unwrap_or_else(|_| NodeKey::from_static("more"))
+}
+
 /// The base body style for markdown text.
 fn body() -> TextStyle {
-    TextStyle::new().size(Length::units(13)).color(TEXT)
+    TextStyle::new()
+        .size(Length::units(16))
+        .line_height(Length::new(26.4).unwrap_or(Length::units(26)))
+        .color(TEXT)
 }
 
 /// Turns the inline spans of a block into rich text.
@@ -152,22 +162,12 @@ pub fn rich(spans: &[Inline]) -> RichText {
 }
 
 /// Renders parsed blocks as nodes, keyed by their position.
-pub fn render(blocks: &[Block]) -> Vec<Node<()>> {
+pub fn render(blocks: &[Block]) -> Vec<Node<crate::Message>> {
     blocks
         .iter()
         .enumerate()
         .map(|(index, block)| {
-            let node_key = NodeKey::from_static(match index {
-                0 => "md-0",
-                1 => "md-1",
-                2 => "md-2",
-                3 => "md-3",
-                4 => "md-4",
-                5 => "md-5",
-                6 => "md-6",
-                7 => "md-7",
-                _ => "md-more",
-            });
+            let node_key = indexed("md", index);
             match block {
                 Block::Heading(text) => Node::new(node_key)
                     .kind(NodeKind::new("heading"))
@@ -186,7 +186,15 @@ pub fn render(blocks: &[Block]) -> Vec<Node<()>> {
                     )),
                 Block::Paragraph(spans) => Node::new(node_key)
                     .kind(NodeKind::new("paragraph"))
-                    .layout(LayoutStyle::flex(Axis::Horizontal).padding(Length::units(2)))
+                    .layout(LayoutStyle {
+                        margin: faceta::style::Insets::new(
+                            Length::ZERO,
+                            Length::ZERO,
+                            Length::units(12),
+                            Length::ZERO,
+                        ),
+                        ..LayoutStyle::flex(Axis::Horizontal)
+                    })
                     .style(Style::new().text(body()))
                     .text(rich(spans))
                     .semantics(Semantics::new(
@@ -221,52 +229,155 @@ pub fn render(blocks: &[Block]) -> Vec<Node<()>> {
                             )),
                     ),
                 Block::Code { language, lines } => {
-                    let _ = language;
-                    let mut code = Node::new(node_key)
-                        .kind(NodeKind::new("code"))
+                    // `pre`: a dark card whose header names the language and
+                    // offers a copy action, and whose body holds the lines.
+                    let header = Node::new(NodeKey::from_static("code-header"))
+                        .kind(NodeKind::new("code-header"))
                         .layout(
-                            LayoutStyle::flex(Axis::Vertical)
-                                .padding(Length::units(6))
-                                .gap(Length::units(2)),
+                            LayoutStyle::flex(Axis::Horizontal)
+                                .size(Size::new(Dimension::Fill, Dimension::Auto))
+                                .min_size(Size::new(
+                                    Dimension::Auto,
+                                    Dimension::Length(Length::units(41)),
+                                ))
+                                .padding_sides(faceta::style::Insets::new(
+                                    Length::units(6),
+                                    Length::units(8),
+                                    Length::units(6),
+                                    Length::units(16),
+                                ))
+                                .gap(Length::units(6)),
                         )
                         .style(
-                            Style::new()
-                                .background(CODE)
-                                .rounded(Length::units(8))
-                                .text(
-                                    TextStyle::new()
-                                        .size(Length::units(12))
-                                        .color(TEXT)
-                                        .family("monospace"),
+                            Style::new().background(CODE_HEADER).text(
+                                TextStyle::new()
+                                    .size(Length::units(12))
+                                    .color(Color::rgb(180, 184, 194)),
+                            ),
+                        )
+                        .child(
+                            Node::new(NodeKey::from_static("language"))
+                                .kind(NodeKind::new("language"))
+                                .layout(
+                                    LayoutStyle::flex(Axis::Horizontal)
+                                        .size(Size::new(Dimension::Fill, Dimension::Auto))
+                                        .grow(1),
+                                )
+                                .style(
+                                    Style::new().text(
+                                        TextStyle::new()
+                                            .size(Length::units(12))
+                                            .color(Color::rgb(180, 184, 194)),
+                                    ),
+                                )
+                                .semantics(Semantics::new(
+                                    SemanticRole::new("reference", "language"),
+                                    if language.is_empty() {
+                                        "code".to_owned()
+                                    } else {
+                                        language.clone()
+                                    },
+                                )),
+                        )
+                        .child(
+                            Node::new(NodeKey::from_static("copy"))
+                                .kind(NodeKind::new("copy"))
+                                // `.ph button`: a 8-unit pill with a 14-unit
+                                // icon before the label.
+                                .layout(
+                                    LayoutStyle::flex(Axis::Horizontal)
+                                        // Left padding leaves room for the
+                                        // leading 14-unit icon and its gap.
+                                        .padding_sides(faceta::style::Insets::new(
+                                            Length::units(4),
+                                            Length::units(8),
+                                            Length::units(4),
+                                            Length::units(28),
+                                        )),
+                                )
+                                .style(
+                                    Style::new().text(
+                                        TextStyle::new()
+                                            .size(Length::units(12))
+                                            .color(Color::rgb(180, 184, 194)),
+                                    ),
+                                )
+                                .semantics(
+                                    Semantics::new(SemanticRole::new("reference", "copy"), "Copy")
+                                        .bind(faceta::core::view::Action::Activate, {
+                                            let code = lines.join("\n");
+                                            move || crate::Message::Copy(code.clone())
+                                        }),
                                 ),
+                        );
+                    let code = Node::new(node_key)
+                        .kind(NodeKind::new("code"))
+                        .layout(LayoutStyle {
+                            margin: faceta::style::Insets::new(
+                                Length::ZERO,
+                                Length::ZERO,
+                                Length::units(14),
+                                Length::ZERO,
+                            ),
+                            ..LayoutStyle::flex(Axis::Vertical)
+                                .size(Size::new(Dimension::Fill, Dimension::Auto))
+                        })
+                        .style(
+                            Style::new()
+                                .background(USER)
+                                .border(faceta::style::Border::all(
+                                    Length::units(1),
+                                    crate::palette::LINE,
+                                ))
+                                .rounded(Length::units(14))
+                                .overflow_hidden(),
+                        )
+                        .child(header);
+                    // `pre code`: one padded block around every line, so the
+                    // first and last line sit 14 units from the card edge.
+                    let mut body = Node::new(NodeKey::from_static("code-body"))
+                        .kind(NodeKind::new("code-body"))
+                        .layout(
+                            LayoutStyle::flex(Axis::Vertical)
+                                .size(Size::new(Dimension::Fill, Dimension::Auto))
+                                .padding_sides(faceta::style::Insets::new(
+                                    Length::units(14),
+                                    Length::units(16),
+                                    Length::units(14),
+                                    Length::units(16),
+                                )),
                         );
                     for (index, line) in lines.iter().enumerate() {
-                        code = code.child(
-                            Node::new(match index {
-                                0 => NodeKey::from_static("ln-0"),
-                                1 => NodeKey::from_static("ln-1"),
-                                2 => NodeKey::from_static("ln-2"),
-                                3 => NodeKey::from_static("ln-3"),
-                                4 => NodeKey::from_static("ln-4"),
-                                5 => NodeKey::from_static("ln-5"),
-                                _ => NodeKey::from_static("ln-more"),
-                            })
-                            .kind(NodeKind::new("line"))
-                            .style(
-                                Style::new().text(
-                                    TextStyle::new()
-                                        .size(Length::units(12))
-                                        .color(highlight_color(line))
-                                        .family("monospace"),
-                                ),
-                            )
-                            .semantics(Semantics::new(
-                                SemanticRole::new("reference", "line"),
-                                line.clone(),
-                            )),
+                        body = body.child(
+                            Node::new(indexed("ln", index))
+                                .kind(NodeKind::new("line"))
+                                .layout(
+                                    LayoutStyle::flex(Axis::Horizontal)
+                                        .size(Size::new(Dimension::Fill, Dimension::Auto)),
+                                )
+                                .style(
+                                    Style::new().text(
+                                        TextStyle::new()
+                                            .size(Length::new(13.5).unwrap_or(Length::units(13)))
+                                            .line_height(
+                                                Length::new(16.7).unwrap_or(Length::units(17)),
+                                            )
+                                            .color(highlight_color(line))
+                                            .wrap(faceta::style::Wrap::Pre)
+                                            .family("monospace"),
+                                    ),
+                                )
+                                .semantics(Semantics::new(
+                                    SemanticRole::new("reference", "line"),
+                                    if line.is_empty() {
+                                        " ".to_owned()
+                                    } else {
+                                        line.clone()
+                                    },
+                                )),
                         );
                     }
-                    code
+                    code.child(body)
                 }
             }
         })
@@ -279,7 +390,7 @@ fn highlight_color(line: &str) -> Color {
         return MUTE;
     }
     if line.chars().any(|ch| ch.is_ascii_digit()) {
-        return Color::rgb(255, 170, 120);
+        return Color::rgb(247, 140, 108);
     }
-    TEXT
+    CODE_TEXT
 }

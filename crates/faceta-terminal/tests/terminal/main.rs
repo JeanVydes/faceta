@@ -34,7 +34,7 @@ fn text_is_clipped_at_the_right_edge() {
     // A wide grapheme that does not fit is dropped rather than split.
     let mut narrow = Cells::new(1, 1);
     narrow.write(0, 0, "漢");
-    assert_eq!(narrow.get(0, 0).map(|cell| cell.text.as_str()), Some("漢"));
+    assert_eq!(narrow.get(0, 0).map(|cell| cell.text.as_str()), Some(""));
 }
 
 #[test]
@@ -167,4 +167,18 @@ fn background_colors_are_emitted_only_when_supported() {
     assert!(full.contains("48;2;1;2;3"));
     let plain = encode(&next, &changed, Capabilities::PLAIN);
     assert!(!plain.contains("48;2;"));
+}
+
+#[test]
+fn bold_cells_are_emitted_only_when_supported() {
+    use faceta_terminal::{Capabilities, Cell, Cells, diff, encode};
+
+    let blank = Cells::new(2, 1);
+    let mut next = blank.clone();
+    next.set(0, 0, Cell::new("x").bold());
+    let changed = diff(&blank, &next);
+    let full = encode(&next, &changed, Capabilities::FULL);
+    assert!(full.contains("\u{1b}[1m"));
+    let plain = encode(&next, &changed, Capabilities::PLAIN);
+    assert!(!plain.contains("\u{1b}[1m"));
 }

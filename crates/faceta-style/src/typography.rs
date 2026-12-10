@@ -51,6 +51,23 @@ impl Wrap {
     }
 }
 
+/// What happens to text that does not fit its box.
+///
+/// This is the CSS `text-overflow` family. It only matters for a line that
+/// cannot wrap, so it pairs with [`Wrap::None`] or with a box that limits the
+/// paragraph to one line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextOverflow {
+    /// Draw the text and let the box clip it.
+    /// CSS `text-overflow: clip`.
+    #[default]
+    Clip,
+    /// End the line with an ellipsis at the last character that fits.
+    /// CSS `text-overflow: ellipsis`.
+    Ellipsis,
+}
+
 /// A relative text size in logical units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextStyle {
@@ -64,6 +81,8 @@ pub struct TextStyle {
     pub color: Option<Color>,
     /// Extra spacing between lines in logical units.
     pub line_gap: Length,
+    /// Explicit line height, or the font metrics when unset.
+    pub line_height: Option<Length>,
     /// Line-breaking behavior.
     pub wrap: Wrap,
     /// Slant of the glyphs.
@@ -72,6 +91,8 @@ pub struct TextStyle {
     pub decoration: Decoration,
     /// Family name, or the presenter's default when absent.
     pub family: Option<&'static str>,
+    /// How text that does not fit is shortened.
+    pub overflow: TextOverflow,
 }
 
 /// The slant of a font.
@@ -160,9 +181,21 @@ impl TextStyle {
         self
     }
 
+    /// Sets the height of each line box.
+    pub fn line_height(mut self, height: Length) -> Self {
+        self.line_height = Some(height);
+        self
+    }
+
     /// Sets the line-breaking behavior.
     pub fn wrap(mut self, wrap: Wrap) -> Self {
         self.wrap = wrap;
+        self
+    }
+
+    /// Sets how text that does not fit is shortened.
+    pub fn overflow(mut self, overflow: TextOverflow) -> Self {
+        self.overflow = overflow;
         self
     }
 

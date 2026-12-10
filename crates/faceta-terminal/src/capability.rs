@@ -21,6 +21,8 @@ pub struct Capabilities {
     pub underline: bool,
     /// Supports reverse video.
     pub reverse: bool,
+    /// Supports box drawing, shades, and other non-ASCII symbols.
+    pub unicode: bool,
 }
 
 impl Capabilities {
@@ -32,6 +34,7 @@ impl Capabilities {
         bold: false,
         underline: false,
         reverse: false,
+        unicode: false,
     };
 
     /// A modern terminal with full color and common attributes.
@@ -42,6 +45,7 @@ impl Capabilities {
         bold: true,
         underline: true,
         reverse: true,
+        unicode: true,
     };
 
     /// Detects capabilities from environment variables, defaulting to plain.
@@ -53,6 +57,7 @@ impl Capabilities {
                     ansi_16: true,
                     bold: true,
                     underline: true,
+                    unicode: !matches!(term.as_str(), "dumb" | "linux"),
                     ..Self::PLAIN
                 },
                 _ => Self::PLAIN,

@@ -4,6 +4,10 @@
 //! values, so an application handles one set of events regardless of where it
 //! runs.
 
+mod router;
+
+pub use router::{Emitted, HitArea, Router, extent, hit_areas, topmost};
+
 /// A normalized key identifier.
 ///
 /// Keys are named after their meaning, not their position, so a remapped

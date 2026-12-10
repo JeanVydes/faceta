@@ -4,7 +4,7 @@
 //! come from the font rather than from an estimate. This module owns only the
 //! shaping result; painting belongs to the renderer.
 
-use faceta_style::{Length, TextStyle, Weight};
+use faceta_style::{Length, TextOverflow, TextStyle, Weight};
 use parley::{
     Alignment, AlignmentOptions, FontStyle as ParleyFontStyle, FontWeight, StyleProperty,
 };
@@ -16,6 +16,12 @@ pub struct Line {
     pub text: String,
     /// Baseline offset from the top of the layout.
     pub baseline: f32,
+    /// Top of the line box, in layout coordinates.
+    ///
+    /// A line's box spans `top..top + height`; its baseline sits inside it.
+    pub top: f32,
+    /// Height of this line's box.
+    pub height: f32,
     /// Advance width of the line.
     pub width: f32,
 }
@@ -44,6 +50,12 @@ pub struct ShapedGlyph {
     pub y: f32,
     /// Index of the span style that produced this glyph.
     pub style_index: u16,
+    /// Font face that owns this glyph, including fallback faces.
+    pub font: parley::FontData,
+    /// Em size used to shape the glyph.
+    pub size: f32,
+    /// Foreground used by the glyph run.
+    pub color: faceta_style::Color,
 }
 
 impl TextLayout {
@@ -108,6 +120,95 @@ pub fn shape(text: &str, style: &TextStyle, max_width: Length) -> Result<TextLay
     shape_rich(&[(text.to_owned(), *style)], max_width)
 }
 
+/// Measures the advance width of `text` with the given span styles.
+fn measure_width(
+    text: &str,
+    spans: &[(String, TextStyle)],
+    style: &TextStyle,
+    fonts: &mut parley::FontContext,
+    layouts: &mut parley::LayoutContext<[u8; 4]>,
+) -> f32 {
+    let size = style.size.unwrap_or(Length::units(14)).get();
+    let mut builder = layouts.ranged_builder(fonts, text, 1.0, true);
+    builder.push_default(StyleProperty::FontSize(size));
+    builder.push_default(StyleProperty::FontFamily(super::fonts::family(None)));
+    builder.push_default(StyleProperty::FontWeight(match style.weight {
+        Weight::Light => FontWeight::LIGHT,
+        Weight::Regular => FontWeight::NORMAL,
+        Weight::Medium => FontWeight::MEDIUM,
+        Weight::Bold => FontWeight::BOLD,
+    }));
+    // Span ranges are byte offsets into the untruncated text, so they are
+    // clipped to what survives the cut.
+    let mut offset = 0;
+    for (span, span_style) in spans {
+        let start = offset.min(text.len());
+        offset += span.len();
+        let end = offset.min(text.len());
+        if start >= end {
+            continue;
+        }
+        let range = start..end;
+        builder.push(
+            StyleProperty::FontSize(span_style.size.unwrap_or(Length::units(14)).get()),
+            range.clone(),
+        );
+        builder.push(
+            StyleProperty::FontWeight(match span_style.weight {
+                Weight::Light => FontWeight::LIGHT,
+                Weight::Regular => FontWeight::NORMAL,
+                Weight::Medium => FontWeight::MEDIUM,
+                Weight::Bold => FontWeight::BOLD,
+            }),
+            range.clone(),
+        );
+        if let Some(family) = span_style.family {
+            builder.push(
+                StyleProperty::FontFamily(super::fonts::family(Some(family))),
+                range,
+            );
+        }
+    }
+    builder.push_default(StyleProperty::TextWrapMode(parley::TextWrapMode::NoWrap));
+    let mut layout = builder.build(text);
+    layout.break_all_lines(None);
+    layout.width()
+}
+
+/// Returns the longest prefix of `text` that fits with a trailing ellipsis.
+fn fit(
+    text: &str,
+    spans: &[(String, TextStyle)],
+    style: &TextStyle,
+    max_width: Length,
+    fonts: &mut parley::FontContext,
+    layouts: &mut parley::LayoutContext<[u8; 4]>,
+) -> String {
+    let limit = max_width.get();
+    if measure_width(text, spans, style, fonts, layouts) <= limit {
+        return text.to_owned();
+    }
+    let boundaries: Vec<usize> = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let (mut low, mut high) = (0_usize, boundaries.len() - 1);
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        let end = boundaries.get(middle).copied().unwrap_or(text.len());
+        let prefix = text.get(..end).unwrap_or_default();
+        let candidate = format!("{prefix}…");
+        if measure_width(&candidate, spans, style, fonts, layouts) <= limit {
+            low = middle;
+        } else {
+            high = middle.saturating_sub(1);
+        }
+    }
+    let end = boundaries.get(low).copied().unwrap_or_default();
+    format!("{}…", text.get(..end).unwrap_or_default())
+}
+
 /// Shapes several styled spans as one paragraph.
 ///
 /// Each span keeps its own size, weight, slant, decoration, and color while
@@ -121,7 +222,7 @@ pub fn shape_rich(
     spans: &[(String, TextStyle)],
     max_width: Length,
 ) -> Result<TextLayout, TextError> {
-    let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
+    let full: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     let first = spans.first().map(|(_, style)| *style).unwrap_or_default();
     let size = first.size.unwrap_or(Length::units(14)).get();
     for (_, style) in spans {
@@ -134,12 +235,28 @@ pub fn shape_rich(
         return Err(TextError::InvalidSize);
     }
     let style = &first;
-    let text_ref: &str = &text;
 
     super::fonts::with_context(|fonts, layouts| {
+        // A shortened line is the longest prefix that still fits next to an
+        // ellipsis. Measuring candidates keeps the result exact instead of
+        // guessing an average advance.
+        let text = if style.overflow == TextOverflow::Ellipsis && max_width.get() > 0.0 {
+            fit(&full, spans, style, max_width, fonts, layouts)
+        } else {
+            full
+        };
+        let text_ref: &str = &text;
         let mut builder = layouts.ranged_builder(fonts, text_ref, 1.0, true);
         builder.push_default(StyleProperty::FontSize(size));
-        builder.push_default(StyleProperty::FontFamily(super::fonts::family()));
+        if let Some(height) = style.line_height {
+            builder.push_default(StyleProperty::LineHeight(parley::LineHeight::Absolute(
+                height.get(),
+            )));
+        }
+        builder.push_default(StyleProperty::Brush(color_brush(
+            style.color.unwrap_or(faceta_style::Color::BLACK),
+        )));
+        builder.push_default(StyleProperty::FontFamily(super::fonts::family(None)));
         builder.push_default(StyleProperty::FontWeight(match style.weight {
             Weight::Light => FontWeight::LIGHT,
             Weight::Regular => FontWeight::NORMAL,
@@ -158,7 +275,9 @@ pub fn shape_rich(
             builder.push_default(StyleProperty::Strikethrough(true));
         }
         if let Some(family) = style.family {
-            builder.push_default(StyleProperty::FontFamily(parley::FontFamily::named(family)));
+            builder.push_default(StyleProperty::FontFamily(super::fonts::family(Some(
+                family,
+            ))));
         }
         // Per-span overrides. The range is in bytes of the concatenated text.
         let mut offset = 0;
@@ -200,7 +319,7 @@ pub fn shape_rich(
             }
             if let Some(family) = span_style.family {
                 builder.push(
-                    StyleProperty::FontFamily(parley::FontFamily::named(family)),
+                    StyleProperty::FontFamily(super::fonts::family(Some(family))),
                     range.clone(),
                 );
             }
@@ -252,6 +371,8 @@ pub fn shape_rich(
             lines.push(Line {
                 text,
                 baseline: line.metrics().baseline,
+                top: line.metrics().block_min_coord,
+                height: line.metrics().line_height,
                 width,
             });
         }
@@ -266,26 +387,21 @@ pub fn shape_rich(
         for line in layout.lines() {
             for item in line.items() {
                 if let parley::PositionedLayoutItem::GlyphRun(run) = item {
-                    let origin = run.offset();
-                    let baseline = run.baseline();
                     let source = run.run();
+                    let face = source.font().clone();
                     if font.is_none() {
-                        font = Some(source.font().clone());
+                        font = Some(face.clone());
                     }
-                    // Glyph offsets are relative to their cluster, so the
-                    // cluster's advance is accumulated to place each one.
-                    let mut pen = 0.0_f32;
-                    for cluster in source.clusters() {
-                        for glyph in cluster.glyphs() {
-                            glyphs.push(ShapedGlyph {
-                                id: u16::try_from(glyph.id).unwrap_or(u16::MAX),
-                                x: origin + pen + glyph.x,
-                                y: baseline + glyph.y,
-                                style_index: glyph.style_index,
-                            });
-                        }
-                        pen += cluster.advance();
-                    }
+                    let [r, g, b, a] = run.style().brush;
+                    glyphs.extend(run.positioned_glyphs().map(|glyph| ShapedGlyph {
+                        id: u16::try_from(glyph.id).unwrap_or(u16::MAX),
+                        x: glyph.x,
+                        y: glyph.y,
+                        style_index: glyph.style_index,
+                        font: face.clone(),
+                        size: source.font_size(),
+                        color: faceta_style::Color::rgba(r, g, b, a),
+                    }));
                 }
             }
         }
@@ -321,7 +437,12 @@ pub fn caret(
     super::fonts::with_context(|fonts, layouts| {
         let mut builder = layouts.ranged_builder(fonts, text, 1.0, true);
         builder.push_default(StyleProperty::FontSize(size));
-        builder.push_default(StyleProperty::FontFamily(super::fonts::family()));
+        if let Some(height) = style.line_height {
+            builder.push_default(StyleProperty::LineHeight(parley::LineHeight::Absolute(
+                height.get(),
+            )));
+        }
+        builder.push_default(StyleProperty::FontFamily(super::fonts::family(None)));
         let mut layout = builder.build(text);
         layout.break_all_lines(Some(max_width.get()));
         let cursor =

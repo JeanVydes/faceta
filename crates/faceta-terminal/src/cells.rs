@@ -18,6 +18,8 @@ pub struct Cell {
     pub foreground: Option<Color>,
     /// Background color, or the terminal default.
     pub background: Option<Color>,
+    /// Whether the cell is drawn with a heavier stroke.
+    pub bold: bool,
     /// Whether the cell is a continuation of a wide grapheme to its left.
     pub continuation: bool,
 }
@@ -29,6 +31,7 @@ impl Cell {
             text: String::new(),
             foreground: None,
             background: None,
+            bold: false,
             continuation: false,
         }
     }
@@ -50,6 +53,12 @@ impl Cell {
     /// Sets the foreground color.
     pub fn with(mut self, color: Color) -> Self {
         self.foreground = Some(color);
+        self
+    }
+
+    /// Draws the cell with a heavier stroke.
+    pub fn bold(mut self) -> Self {
+        self.bold = true;
         self
     }
 }
@@ -90,12 +99,33 @@ impl Cells {
     }
 
     /// Writes one cell, ignoring coordinates outside the grid.
+    ///
+    /// A wide grapheme spans two cells, so overwriting either half clears the
+    /// other: leaving half of the pair behind makes the terminal print a
+    /// broken glyph.
     pub fn set(&mut self, x: u16, y: u16, cell: Cell) {
-        let index = usize::from(y).saturating_mul(usize::from(self.width)) + usize::from(x);
-        if y < self.height
-            && x < self.width
-            && let Some(entry) = self.cells.get_mut(index)
-        {
+        if y >= self.height || x >= self.width {
+            return;
+        }
+        let index = usize::from(y) * usize::from(self.width) + usize::from(x);
+        let was_continuation = self
+            .cells
+            .get(index)
+            .is_some_and(|entry| entry.continuation);
+        let wide_start = self
+            .cells
+            .get(index + 1)
+            .is_some_and(|entry| entry.continuation);
+        if was_continuation && x > 0 {
+            let previous = index - 1;
+            if let Some(entry) = self.cells.get_mut(previous) {
+                entry.text.clear();
+            }
+        }
+        if wide_start && let Some(entry) = self.cells.get_mut(index + 1) {
+            *entry = Cell::blank();
+        }
+        if let Some(entry) = self.cells.get_mut(index) {
             *entry = cell;
         }
     }
@@ -111,6 +141,11 @@ impl Cells {
                 break;
             }
             if width >= 2 {
+                // A wide grapheme needs both cells; at the right edge it would
+                // leave half a glyph, so it is dropped instead.
+                if column.saturating_add(1) >= self.width {
+                    break;
+                }
                 self.set(column, y, Cell::new(grapheme));
                 self.set(
                     column.saturating_add(1),
@@ -149,6 +184,33 @@ impl Cells {
     fn get_mut(&mut self, x: u16, y: u16) -> Option<&mut Cell> {
         let index = usize::from(y).checked_mul(usize::from(self.width))? + usize::from(x);
         self.cells.get_mut(index)
+    }
+
+    /// Reports cells where a wide grapheme lost half of its pair.
+    ///
+    /// A broken pair makes a terminal print a replacement glyph, so a
+    /// presenter can assert the invariant after drawing.
+    pub fn broken_wide(&self) -> Vec<(u16, u16)> {
+        let mut broken = Vec::new();
+        for row in 0..self.height {
+            for column in 0..self.width {
+                let Some(cell) = self.get(column, row) else {
+                    continue;
+                };
+                let wide = UnicodeWidthStr::width(cell.text.as_str()) >= 2;
+                let next = self.get(column.saturating_add(1), row);
+                let orphan_start = wide && !next.is_some_and(|next| next.continuation);
+                let orphan_continuation = cell.continuation
+                    && (column == 0
+                        || self
+                            .get(column.saturating_sub(1), row)
+                            .is_some_and(|previous| previous.text.is_empty()));
+                if orphan_start || orphan_continuation {
+                    broken.push((column, row));
+                }
+            }
+        }
+        broken
     }
 
     /// Renders the grid as plain lines of text, one per row.

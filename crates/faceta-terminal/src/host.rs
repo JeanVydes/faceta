@@ -189,7 +189,7 @@ pub fn encode(cells: &Cells, changed: &Diff, capabilities: Capabilities) -> Stri
             row.row.saturating_add(1),
             row.start.saturating_add(1)
         ));
-        let mut open: Option<(Option<Color>, Option<Color>)> = None;
+        let mut open: Option<(Option<Color>, Option<Color>, bool)> = None;
         for column in row.start..=row.end {
             let Some(cell) = cells.get(column, row.row) else {
                 continue;
@@ -197,10 +197,28 @@ pub fn encode(cells: &Cells, changed: &Diff, capabilities: Capabilities) -> Stri
             if cell.continuation {
                 continue;
             }
-            let resolved = resolve(None, cell.background, false, false, false, capabilities);
-            let style = (None, resolved.background);
+            let resolved = resolve(
+                cell.foreground,
+                cell.background,
+                cell.bold,
+                false,
+                false,
+                capabilities,
+            );
+            let style = (resolved.foreground, resolved.background, resolved.bold);
             if open != Some(style) {
                 output.push_str("\u{1b}[0m");
+                if style.2 {
+                    output.push_str("\u{1b}[1m");
+                }
+                if let Some(foreground) = style.0 {
+                    output.push_str(&format!(
+                        "\u{1b}[38;2;{};{};{}m",
+                        foreground.red(),
+                        foreground.green(),
+                        foreground.blue()
+                    ));
+                }
                 if let Some(background) = style.1 {
                     output.push_str(&format!(
                         "\u{1b}[48;2;{};{};{}m",
@@ -229,6 +247,15 @@ pub fn encode(cells: &Cells, changed: &Diff, capabilities: Capabilities) -> Stri
 /// Returns an I/O error when the size cannot be queried, for example when
 /// stdout is not a terminal.
 pub fn terminal_size() -> io::Result<(u16, u16)> {
-    let size = crossterm::terminal::size()?;
-    Ok(size)
+    // `COLUMNS`/`LINES` win when set: a multiplexer or a test harness can pin a
+    // size that the underlying tty does not report.
+    let env = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.parse().ok())
+    };
+    match (env("COLUMNS"), env("LINES")) {
+        (Some(width), Some(height)) => Ok((width, height)),
+        _ => crossterm::terminal::size(),
+    }
 }

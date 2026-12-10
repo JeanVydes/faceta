@@ -2,7 +2,7 @@
 
 Faceta is complete when the 1.0 acceptance criteria below hold for the documented features and platform matrix. The public Rust interface is the `faceta` facade. Headless, desktop, and terminal applications share the same portable view, action, and state model. Their observations carry the capabilities, geometry units, and lifecycle outcomes of the actual host.
 
-**Current implementation scope is F1–F8** in the [foundation plan](foundation-plan.md). Work in `faceta-style`, `faceta-layout`, `faceta-core`, `faceta-headless`, `faceta-inspect`, the facade, and their test or workspace tooling. No built-in widget catalog is part of this scope: composition primitives come first. Leave `faceta-desktop`, `faceta-render`, and `faceta-terminal` untouched during this session. The backend stages below define future work. The web is outside the 1.0 scope.
+**Current implementation scope is F1–F8** in the [foundation plan](foundation-plan.md). Work in `faceta-style`, `faceta-layout`, `faceta-core`, `faceta-headless`, `faceta-inspect`, the facade, and their test or workspace tooling. No framework-imposed widget catalog is part of this scope: composition primitives come first, and optional libraries such as `faceta-components` build on them. Leave `faceta-desktop`, `faceta-render`, and `faceta-terminal` untouched during this session. The backend stages below define future work. The web is outside the 1.0 scope.
 
 ## Foundation
 

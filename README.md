@@ -24,7 +24,7 @@ cargo test --locked --workspace --all-features
 cargo run --locked -p faceta --features headless,inspect --example headless_counter
 ```
 
-The [`faceta` crate](crates/faceta/README.md) is the Rust facade. It re-exports the portable API from `faceta-core`, `faceta-style` and `faceta-layout`, with opt-in `desktop`, `terminal`, `headless`, and `inspect` features. Each implementation has its own Cargo package. `faceta-render` owns GPU rendering and is reached through the desktop crate. Faceta ships no widget catalog: `faceta-style` owns visual values, `faceta-layout` owns spatial intent and solving, and applications compose their own controls from nodes.
+The [`faceta` crate](crates/faceta/README.md) is the Rust facade. It re-exports the portable API from `faceta-core`, `faceta-style` and `faceta-layout`, with opt-in `desktop`, `terminal`, `headless`, `inspect`, and `components` features. Each implementation has its own Cargo package. `faceta-render` owns GPU rendering and is reached through the desktop crate. Faceta imposes no widget catalog: `faceta-style` owns visual values, `faceta-layout` owns spatial intent and solving, and applications compose their own controls from nodes. An optional `faceta-components` library offers ready-made controls without being required.
 
 The implementation crates are private workspace packages, so the source build is the supported distribution during development. The [release guide](docs/releasing.md) records the registry decision required before the facade can ship to crates.io.
 

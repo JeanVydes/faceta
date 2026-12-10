@@ -6,8 +6,11 @@
 //! application state.
 
 mod accessibility;
+#[cfg(feature = "gpu")]
+mod caret_paint;
 mod dispatch;
 mod fonts;
+mod frame;
 mod ime;
 mod input;
 mod invalidation;
@@ -18,11 +21,17 @@ mod router;
 mod scroll;
 mod surface;
 mod text;
+#[cfg(feature = "gpu")]
+mod text_runs;
 
 pub use accessibility::{Element, focused_tree, project, tree_update, tree_update_with};
+#[cfg(feature = "gpu")]
+pub use caret_paint::paint_caret;
 pub use dispatch::{Dispatch, EditIntent, Intent, Source, from_input, tab};
+pub use faceta_core::input::hit_areas as core_hit_areas;
 #[cfg(feature = "gpu")]
 pub use faceta_render;
+pub use frame::{Clock, FrameCache, FrameLayout, hit_areas, interactions};
 pub use ime::Composition;
 pub use input::{Direction, InputEvent, Key, Modifiers, Pointer, normalize};
 pub use invalidation::{LayoutCache, LayoutWork};
@@ -38,4 +47,6 @@ pub use text::CaretRect as ImeArea;
 pub use text::{
     CaretRect, Line, ShapedGlyph, TextError, TextLayout, caret, color_brush, shape, shape_rich,
 };
+#[cfg(feature = "gpu")]
+pub use text_runs::TextRuns;
 pub use winit;

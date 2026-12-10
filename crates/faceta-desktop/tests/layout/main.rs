@@ -116,6 +116,140 @@ fn paint_only_changes_reuse_every_layout_box() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
+fn a_monospace_span_keeps_its_advances() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::style::TextStyle;
+
+    // A family the host has no font for must still shape with the registered
+    // face instead of producing an empty run, which would measure as zero.
+    let mono = TextStyle::new().size(Length::units(12)).family("monospace");
+    let shaped = shape("const QUIET_MS = 25_000", &mono, Length::units(1_000))?;
+    let line = shaped.lines.first().ok_or("missing line")?;
+    assert!(!shaped.glyphs.is_empty(), "monospace shaped to nothing");
+    assert!(line.width > 0.0, "monospace measured as zero width");
+
+    let unknown = TextStyle::new()
+        .size(Length::units(12))
+        .family("no-such-family");
+    let shaped = shape("hello", &unknown, Length::units(1_000))?;
+    assert!(
+        !shaped.glyphs.is_empty(),
+        "an unknown family shaped to nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn rich_text_measures_like_it_shapes() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::style::{Color, TextStyle, Weight};
+
+    // A paragraph whose spans mix sizes: measuring only the plain text at the
+    // node's size would disagree with what the presenter draws.
+    let spans = vec![
+        (
+            "plain ".to_owned(),
+            TextStyle::new().size(Length::units(14)),
+        ),
+        (
+            "code".to_owned(),
+            TextStyle::new()
+                .size(Length::units(24))
+                .weight(Weight::Bold)
+                .color(Color::rgb(200, 0, 0)),
+        ),
+    ];
+    let plain = faceta_desktop::shape_rich(
+        std::slice::from_ref(spans.first().ok_or("missing span")?),
+        Length::units(500),
+    )?;
+    let rich = faceta_desktop::shape_rich(&spans, Length::units(500))?;
+    assert!(
+        rich.size().0 > plain.size().0,
+        "the larger span must widen the line"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_text_box_is_as_tall_as_its_lines() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::{
+        identity::NodeKey,
+        runtime::{Application, Limits, Update},
+        view::{Node, NodeKind, SemanticRole, Semantics},
+    };
+    use faceta::style::Style;
+
+    struct Code;
+    impl Application for Code {
+        type State = ();
+        type Message = ();
+        type Effect = ();
+        fn view(&self, (): &()) -> Vec<Node<()>> {
+            let mono = TextStyle::new().size(Length::units(12)).family("monospace");
+            let lines = ["const QUIET_MS = 25_000", "function watchdog(stream) {"];
+            let mut code = Node::new(NodeKey::from_static("code"))
+                .kind(NodeKind::new("code"))
+                .layout(
+                    LayoutStyle::flex(Axis::Vertical)
+                        .padding(Length::units(6))
+                        .gap(Length::units(2)),
+                )
+                .style(Style::new().text(mono));
+            for (index, line) in lines.iter().enumerate() {
+                let key = if index == 0 {
+                    NodeKey::from_static("ln-0")
+                } else {
+                    NodeKey::from_static("ln-1")
+                };
+                code = code.child(
+                    Node::new(key)
+                        .kind(NodeKind::new("line"))
+                        .style(Style::new().text(mono))
+                        .semantics(Semantics::new(
+                            SemanticRole::new("reference", "line"),
+                            *line,
+                        )),
+                );
+            }
+            vec![
+                Node::new(NodeKey::from_static("root"))
+                    .layout(LayoutStyle::flex(Axis::Vertical).size(Size::new(
+                        Dimension::Length(Length::units(500)),
+                        Dimension::Fill,
+                    )))
+                    .child(code),
+            ]
+        }
+        fn update(&self, (): &mut (), (): (), _: &mut Update<'_, (), ()>) {}
+    }
+
+    let host = Headless::new(Code, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let solved = layout(&snapshot, Size::new(Length::units(500), Length::units(400)))?;
+    let node = snapshot
+        .find(&"/root/code/ln-0".parse()?)
+        .ok_or("missing line node")?
+        .id();
+    let bounds = solved.bounds(node).ok_or("missing line bounds")?;
+    assert!(
+        bounds.size.height.get() > 0.0,
+        "a code line collapsed to zero height"
+    );
+    let code = snapshot
+        .find(&"/root/code".parse()?)
+        .ok_or("missing code node")?
+        .id();
+    let code_bounds = solved.bounds(code).ok_or("missing code bounds")?;
+    // Two lines plus the gap plus the padding on both sides.
+    assert!(
+        code_bounds.size.height.get() >= 2.0 * bounds.size.height.get(),
+        "code box {} does not fit two lines of {}",
+        code_bounds.size.height.get(),
+        bounds.size.height.get()
+    );
+    Ok(())
+}
+
+#[test]
 fn a_layout_change_invalidates_the_subtree() -> Result<(), Box<dyn std::error::Error>> {
     use faceta::core::{
         runtime::{Command, Update},
@@ -275,6 +409,35 @@ fn children_never_exceed_a_fixed_width_container() -> Result<(), Box<dyn std::er
         .width
         .get();
     assert!(nested <= parent, "child {nested} exceeds parent {parent}");
+    Ok(())
+}
+
+#[test]
+fn overflowing_text_ends_with_an_ellipsis() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::style::{TextOverflow, Wrap};
+
+    let style = TextStyle::new()
+        .size(Length::units(14))
+        .wrap(Wrap::None)
+        .overflow(TextOverflow::Ellipsis);
+    let text = "Sidebar shows stale session titles";
+    let full = shape(text, &style, Length::units(10_000))?;
+    let width = full.size().0;
+    let narrow = Length::new(width / 2.0).map_err(|error| format!("{error:?}"))?;
+    let shaped = shape(text, &style, narrow)?;
+
+    assert_eq!(shaped.lines.len(), 1, "a shortened line never wraps");
+    let line = shaped.lines.first().ok_or("missing line")?;
+    assert!(line.text.ends_with('…'), "got {:?}", line.text);
+    assert!(line.text.len() < text.len(), "something was cut");
+    assert!(line.width <= narrow.get() + 1.0, "{} fits", line.width);
+
+    // With room to spare the text is untouched.
+    let roomy = shape(text, &style, Length::units(10_000))?;
+    assert_eq!(
+        roomy.lines.first().map(|line| line.text.as_str()),
+        Some(text)
+    );
     Ok(())
 }
 

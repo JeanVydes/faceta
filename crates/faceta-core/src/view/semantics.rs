@@ -2,12 +2,14 @@
 
 use std::sync::Arc;
 
+use crate::runtime::Payload;
+
 use super::{Action, ActionError, REDACTED, SemanticRole, SemanticSnapshot};
 
 /// One bound action and the message factory it produces.
 struct Binding<M> {
     action: Action,
-    message: Box<dyn Fn() -> M>,
+    message: Box<dyn Fn(&Payload) -> M>,
 }
 
 /// Optional accessible metadata and action bindings for a view node.
@@ -53,7 +55,16 @@ impl<M> Semantics<M> {
     ///
     /// Binding the same action again replaces its factory and keeps its
     /// original position.
-    pub fn bind(mut self, action: Action, message: impl Fn() -> M + 'static) -> Self {
+    pub fn bind(self, action: Action, message: impl Fn() -> M + 'static) -> Self {
+        self.bind_payload(action, move |_| message())
+    }
+
+    /// Associates an action with a message factory that receives its payload.
+    pub fn bind_payload(
+        mut self,
+        action: Action,
+        message: impl Fn(&Payload) -> M + 'static,
+    ) -> Self {
         let binding = Binding {
             action,
             message: Box::new(message),
@@ -92,7 +103,7 @@ impl<M> Semantics<M> {
                     let message = binding.message;
                     Binding {
                         action: binding.action,
-                        message: Box::new(move || map(message())),
+                        message: Box::new(move |payload| map(message(payload))),
                     }
                 })
                 .collect(),
@@ -120,8 +131,9 @@ impl<M> Semantics<M> {
         )
     }
 
-    pub(super) fn message(&self, action: Action) -> Result<M, ActionError> {
-        self.binding(action).map(|binding| (binding.message)())
+    pub(super) fn message(&self, action: Action, payload: &Payload) -> Result<M, ActionError> {
+        self.binding(action)
+            .map(|binding| (binding.message)(payload))
     }
 
     fn binding(&self, action: Action) -> Result<&Binding<M>, ActionError> {

@@ -10,6 +10,7 @@ mod animation;
 mod direction;
 mod geometry;
 mod theme;
+mod transition;
 mod typography;
 mod visual;
 
@@ -17,7 +18,8 @@ pub use animation::{Animated, Easing, Lerp};
 pub use direction::{Align, Axis};
 pub use geometry::{Insets, Length, LengthError, Size};
 pub use theme::{ColorToken, StateStyle, Theme, VisualState};
-pub use typography::{Decoration, FontStyle, TextStyle, Weight, Wrap};
+pub use transition::{Fade, Property, Transition, Transitions};
+pub use typography::{Decoration, FontStyle, TextOverflow, TextStyle, Weight, Wrap};
 pub use visual::{
     Border, BorderStyle, Color, Gradient, GradientKind, OpacityError, Overflow, Shadow, Stop, Style,
 };

@@ -63,6 +63,8 @@ pub enum Payload {
     None,
     /// Text inserted or committed.
     Text(String),
+    /// A portable editing command.
+    Edit(crate::text::Edit),
     /// A value change in logical units.
     Delta(i64),
     /// A logical key name such as `Enter`.

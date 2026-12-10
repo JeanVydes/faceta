@@ -30,6 +30,8 @@ pub use faceta_svg as svg;
 
 pub use faceta_style as style;
 
+#[cfg(feature = "components")]
+pub use faceta_components as components;
 #[cfg(feature = "desktop")]
 pub use faceta_desktop as desktop;
 #[cfg(feature = "headless")]

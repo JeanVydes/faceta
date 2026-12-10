@@ -53,7 +53,9 @@ impl<M> Registry<M> {
             .instances
             .get(request.target)
             .ok_or(Rejection::StaleTarget)?;
-        Ok(instance.properties.message(request.action)?)
+        Ok(instance
+            .properties
+            .message(request.action, &request.payload)?)
     }
 
     pub(super) fn reconcile(&mut self, roots: Vec<Node<M>>) -> Result<Vec<NodeSnapshot>, Fault> {
@@ -187,8 +189,8 @@ impl<M> Registry<M> {
     fn dirty(previous: &Properties<M>, next: &Properties<M>, moved: bool) -> Dirty {
         Dirty {
             semantics: previous.semantic_snapshot() != next.semantic_snapshot(),
-            layout: previous.layout != next.layout,
-            style: previous.style != next.style,
+            layout: previous.layout != next.layout || previous.content != next.content,
+            style: previous.style != next.style || previous.caret != next.caret,
             moved,
         }
     }

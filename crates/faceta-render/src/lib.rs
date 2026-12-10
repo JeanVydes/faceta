@@ -15,4 +15,7 @@ pub use compositor::{Frame, FrameWork, compose, compose_with_origin, full};
 pub use paint::{Capture, Image, Painted, Shape, TextRun, cull, damage, paint_boxes};
 
 #[cfg(feature = "gpu")]
-pub use gpu::{FrameTiming, GpuRenderer, RenderError, draw_shape, draw_text, pixels, scene};
+pub use gpu::{
+    FrameScene, FrameTiming, GpuRenderer, RenderError, compose_frame, draw_shape, draw_text,
+    pixels, present_format, scene,
+};

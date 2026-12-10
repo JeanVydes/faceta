@@ -1,5 +1,6 @@
 //! Dispatch, IME composition, and accessible projection.
 
+mod frame;
 mod overlay;
 mod router;
 mod scroll;

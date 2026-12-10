@@ -179,6 +179,12 @@ impl LayoutStyle {
         self
     }
 
+    /// Sets independent padding on each side.
+    pub fn padding_sides(mut self, padding: Insets<Length>) -> Self {
+        self.padding = padding;
+        self
+    }
+
     /// Sets the gap between children.
     pub fn gap(mut self, gap: Length) -> Self {
         self.gap = Size::new(gap, gap);
@@ -188,6 +194,32 @@ impl LayoutStyle {
     /// Sets the preferred size.
     pub fn size(mut self, size: Size<Dimension>) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Sets the minimum size the solver may not shrink below.
+    pub fn min_size(mut self, min: Size<Dimension>) -> Self {
+        self.min_size = min;
+        self
+    }
+
+    /// Sets the maximum size the solver may not grow past.
+    pub fn max_size(mut self, max: Size<Dimension>) -> Self {
+        self.max_size = max;
+        self
+    }
+
+    /// Sets the share of leftover space this box takes along the main axis.
+    ///
+    /// Zero keeps the box at its content size; a positive weight grows it.
+    pub fn grow(mut self, weight: u16) -> Self {
+        self.grow = weight;
+        self
+    }
+
+    /// Sets how readily the box shrinks when space is short.
+    pub fn shrink(mut self, weight: u16) -> Self {
+        self.shrink = weight;
         self
     }
 

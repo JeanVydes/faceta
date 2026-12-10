@@ -1,0 +1,20 @@
+[package]
+name = "faceta-components"
+version = "0.0.0"
+description = "Optional component library for Faceta, composed from nodes."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+faceta-core.workspace = true
+faceta-layout.workspace = true
+faceta-style.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+faceta = { path = "../faceta", features = ["headless"] }
+faceta-desktop = { path = "../faceta-desktop" }

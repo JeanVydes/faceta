@@ -46,6 +46,7 @@ pub struct LayoutItem<'a, K> {
 }
 
 /// Resolved layout boxes keyed by the supplied node identities.
+#[derive(Clone, Debug)]
 pub struct LayoutResult<K> {
     boxes: HashMap<K, Bounds>,
 }

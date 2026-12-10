@@ -70,6 +70,72 @@ fn renders_a_projection_and_captures_pixels() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
+fn a_one_sided_border_paints_only_that_side() -> Result<(), Box<dyn std::error::Error>> {
+    use faceta::core::view::Bounds;
+    use faceta_render::Painted;
+
+    let host = Headless::new(App, (), Limits::default())?;
+    let snapshot = host.runtime().snapshot();
+    let node = snapshot.nodes().first().ok_or("missing node")?.id();
+    let solved = layout(&snapshot, Size::new(Length::units(40), Length::units(40)))?;
+    let mut renderer = GpuRenderer::new()?;
+
+    // A 30x30 box with a 2-unit top border and nothing on the other sides.
+    // It is wider than the fixture's red panel, so the right edge is checkable.
+    let boxed = Painted {
+        node,
+        bounds: Bounds {
+            x: 0.0,
+            y: 0.0,
+            size: Size::new(Length::units(30), Length::units(30)),
+        },
+        // A white fill makes every non-stroked side checkable against the
+        // black root behind it.
+        background: Some(Color::rgb(255, 255, 255)),
+        border: Some(faceta::style::Border::sides(
+            faceta::style::Insets::new(Length::units(2), Length::ZERO, Length::ZERO, Length::ZERO),
+            Color::rgb(0, 0, 0),
+        )),
+        radius: faceta::style::Insets::default(),
+        opacity: 1.0,
+        shadows: Vec::new(),
+        gradient: None,
+        clips: false,
+    };
+    let (capture, _) = renderer.capture_custom(
+        &snapshot,
+        &solved,
+        (40, 40),
+        &[],
+        &[],
+        std::slice::from_ref(&boxed),
+    )?;
+
+    // The top edge is stroked; the bottom and the right side stay clear.
+    assert_eq!(capture.pixel(10, 0), Some([0, 0, 0, 255]));
+    assert_eq!(capture.pixel(10, 29), Some([255, 255, 255, 255]));
+    assert_eq!(capture.pixel(29, 10), Some([255, 255, 255, 255]));
+    Ok(())
+}
+
+#[test]
+fn presentation_prefers_a_non_srgb_surface_format() {
+    use faceta_render::present_format;
+    use wgpu::TextureFormat;
+
+    // Vello writes sRGB-encoded bytes, so an sRGB target would encode them a
+    // second time and wash the colors out.
+    let formats = [TextureFormat::Bgra8UnormSrgb, TextureFormat::Bgra8Unorm];
+    assert_eq!(present_format(&formats), Some(TextureFormat::Bgra8Unorm));
+    let formats = [TextureFormat::Rgba8UnormSrgb];
+    assert_eq!(
+        present_format(&formats),
+        Some(TextureFormat::Rgba8UnormSrgb)
+    );
+    assert_eq!(present_format(&[]), None);
+}
+
+#[test]
 fn damage_covers_old_and_new_boxes() -> Result<(), Box<dyn std::error::Error>> {
     let host = Headless::new(App, (), Limits::default())?;
     let viewport = Size::new(Length::units(40), Length::units(40));

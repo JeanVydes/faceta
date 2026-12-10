@@ -30,6 +30,14 @@ pub struct GpuRenderer {
     renderer: Renderer,
     surface: Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
     last: FrameTiming,
+    present_target: Option<PresentTarget>,
+}
+
+struct PresentTarget {
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+    view: wgpu::TextureView,
+    blitter: wgpu::util::TextureBlitter,
 }
 
 /// Wall-clock and GPU cost of the last rendered frame.
@@ -43,6 +51,21 @@ pub struct FrameTiming {
     pub cpu: std::time::Duration,
     /// GPU execution time, when timer queries are enabled and supported.
     pub gpu: Option<std::time::Duration>,
+}
+
+/// Picks the surface format a Vello frame is presented through.
+///
+/// Vello produces sRGB-encoded bytes in an `Rgba8Unorm` texture, so a plain
+/// (non-sRGB) target shows them unchanged. An sRGB target would treat them as
+/// linear and encode them again, which is what makes window colors look
+/// washed out compared with an offscreen capture. The first non-sRGB format is
+/// therefore preferred, and the first offered format is the fallback.
+pub fn present_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    formats
+        .iter()
+        .find(|format| !format.is_srgb())
+        .or_else(|| formats.first())
+        .copied()
 }
 
 impl GpuRenderer {
@@ -85,28 +108,47 @@ impl GpuRenderer {
         .map_err(|_| RenderError::NoAdapter)?;
         let capabilities = surface.get_capabilities(&adapter);
         let mut renderer = Self::from_instance(&instance, Some(&surface))?;
-        let format = capabilities
-            .formats
-            .first()
-            .copied()
-            .ok_or(RenderError::NoAdapter)?;
+        let format = present_format(&capabilities.formats).ok_or(RenderError::NoAdapter)?;
+        // Vello writes sRGB-encoded bytes into an `Rgba8Unorm` texture. When the
+        // surface only offers the sRGB variant of that format, blitting through
+        // it would encode the bytes a second time and wash the colors out, so
+        // the plain variant is added as a view format where the adapter allows
+        // it.
+        let plain = format.remove_srgb_suffix();
+        let view_formats = if format.is_srgb()
+            && capabilities.formats.contains(&plain)
+            && adapter
+                .get_downlevel_capabilities()
+                .flags
+                .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS)
+        {
+            vec![plain]
+        } else {
+            Vec::new()
+        };
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             width,
             height,
-            present_mode: capabilities
+            // Mailbox shows the newest frame as soon as it is ready, which
+            // keeps input responsive; Fifo is the fallback everywhere else.
+            present_mode: if capabilities
                 .present_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::PresentMode::Fifo),
+                .contains(&wgpu::PresentMode::Mailbox)
+            {
+                wgpu::PresentMode::Mailbox
+            } else {
+                wgpu::PresentMode::Fifo
+            },
             alpha_mode: capabilities
                 .alpha_modes
                 .first()
                 .copied()
                 .unwrap_or(wgpu::CompositeAlphaMode::Auto),
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
+            view_formats,
+            // One frame in flight keeps the picture close to the input.
+            desired_maximum_frame_latency: 1,
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&renderer.device, &config);
@@ -138,6 +180,7 @@ impl GpuRenderer {
             renderer,
             surface: None,
             last: FrameTiming::default(),
+            present_target: None,
         })
     }
 
@@ -218,27 +261,46 @@ impl GpuRenderer {
             }
         };
 
-        let target = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("faceta-render present target"),
-            size: wgpu::Extent3d {
-                width: config.width,
-                height: config.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let plain = config.format.remove_srgb_suffix();
+        let has_plain = config.view_formats.contains(&plain);
+        let target_format = if has_plain { plain } else { config.format };
+        let size = (config.width, config.height);
+        if self
+            .present_target
+            .as_ref()
+            .is_none_or(|target| target.size != size || target.format != target_format)
+        {
+            let target = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("faceta-render present target"),
+                size: wgpu::Extent3d {
+                    width: config.width,
+                    height: config.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+
+            self.present_target = Some(PresentTarget {
+                size,
+                format: target_format,
+                view: target.create_view(&wgpu::TextureViewDescriptor::default()),
+                blitter: wgpu::util::TextureBlitter::new(&self.device, target_format),
+            });
+        }
+        let Some(target) = &self.present_target else {
+            return Err(RenderError::NoSurface);
+        };
         self.renderer
             .render_to_texture(
                 &self.device,
                 &self.queue,
                 scene,
-                &target_view,
+                &target.view,
                 &RenderParams {
                     base_color: PenikoColor::WHITE,
                     width: config.width,
@@ -248,16 +310,24 @@ impl GpuRenderer {
             )
             .map_err(|error| RenderError::Init(error.to_string()))?;
 
-        let blitter = wgpu::util::TextureBlitter::new(&self.device, config.format);
-        let frame_view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let frame_view = if has_plain {
+            frame.texture.create_view(&wgpu::TextureViewDescriptor {
+                format: Some(plain),
+                ..wgpu::TextureViewDescriptor::default()
+            })
+        } else {
+            frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("faceta-render blit"),
             });
-        blitter.copy(&self.device, &mut encoder, &target_view, &frame_view);
+        target
+            .blitter
+            .copy(&self.device, &mut encoder, &target.view, &frame_view);
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
         self.record(started);
@@ -487,22 +557,87 @@ pub fn scene(painted: &[Painted]) -> Scene {
             }
         }
         if let Some(border) = box_.border {
-            let stroke = vello::kurbo::Stroke::new(f64::from(border.width.left.get()));
-            let brush = brush(border.color, box_.opacity);
-            if radius > 0.0 {
-                scene.stroke(
-                    &stroke,
-                    Affine::IDENTITY,
-                    brush,
-                    None,
-                    &RoundedRect::from_rect(rect, radius),
-                );
-            } else {
-                scene.stroke(&stroke, Affine::IDENTITY, brush, None, &rect);
-            }
+            draw_border(&mut scene, box_, border, rect, radius);
         }
     }
     scene
+}
+
+/// Strokes a border, honoring per-side widths.
+///
+/// A uniform border follows the rounded outline. When only some sides are
+/// stroked, each one is drawn as its own edge, so `border-top` paints a single
+/// line instead of a full rectangle.
+fn draw_border(
+    scene: &mut Scene,
+    box_: &Painted,
+    border: faceta_style::Border,
+    rect: Rect,
+    radius: f64,
+) {
+    let widths = border.width;
+    let uniform =
+        widths.left == widths.right && widths.top == widths.bottom && widths.left == widths.top;
+    let brush = brush(border.color, box_.opacity);
+    if uniform {
+        let stroke = vello::kurbo::Stroke::new(f64::from(widths.left.get()));
+        if radius > 0.0 {
+            scene.stroke(
+                &stroke,
+                Affine::IDENTITY,
+                brush,
+                None,
+                &RoundedRect::from_rect(rect, radius),
+            );
+        } else {
+            scene.stroke(&stroke, Affine::IDENTITY, brush, None, &rect);
+        }
+        return;
+    }
+    let edges = [
+        (
+            widths.top.get(),
+            Rect::new(
+                rect.x0,
+                rect.y0,
+                rect.x1,
+                rect.y0 + f64::from(widths.top.get()),
+            ),
+        ),
+        (
+            widths.bottom.get(),
+            Rect::new(
+                rect.x0,
+                rect.y1 - f64::from(widths.bottom.get()),
+                rect.x1,
+                rect.y1,
+            ),
+        ),
+        (
+            widths.left.get(),
+            Rect::new(
+                rect.x0,
+                rect.y0,
+                rect.x0 + f64::from(widths.left.get()),
+                rect.y1,
+            ),
+        ),
+        (
+            widths.right.get(),
+            Rect::new(
+                rect.x1 - f64::from(widths.right.get()),
+                rect.y0,
+                rect.x1,
+                rect.y1,
+            ),
+        ),
+    ];
+    for (width, edge) in edges {
+        if width <= 0.0 {
+            continue;
+        }
+        scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &edge);
+    }
 }
 
 fn brush(color: Color, opacity: f32) -> PenikoColor {
@@ -536,6 +671,45 @@ pub enum RenderError {
     /// No window surface is attached to this renderer.
     #[error("no surface is attached")]
     NoSurface,
+}
+
+/// Everything one frame draws, in paint order.
+///
+/// A presenter collects the boxes, the shaped text, and the vector shapes,
+/// then hands them over once. Clipping text to the box that contains it is
+/// part of composition, so an application never has to reason about it.
+#[derive(Default)]
+pub struct FrameScene<'a> {
+    /// Boxes from the projection, in paint order.
+    pub painted: &'a [Painted],
+    /// Shaped text runs.
+    pub text: &'a [TextRun],
+    /// Vector shapes, such as icons and rings.
+    pub shapes: &'a [Shape],
+    /// Boxes drawn last, after text and shapes, such as a caret.
+    pub over: &'a [Painted],
+}
+
+/// Composes one frame into a scene.
+pub fn compose_frame(frame: &FrameScene<'_>) -> Scene {
+    // Text and shapes are clipped to the innermost box that contains them, so
+    // a long label never spills past its card.
+    let mut composed = scene(frame.painted);
+    for run in frame.text {
+        clipped(
+            &mut composed,
+            frame.painted,
+            (run.origin.0, run.origin.1),
+            |scene| {
+                draw_text(scene, run);
+            },
+        );
+    }
+    for shape in frame.shapes {
+        draw_shape(&mut composed, shape);
+    }
+    composed.append(&scene(frame.over), None);
+    composed
 }
 
 /// Appends one shaped text run to a scene.
@@ -614,8 +788,12 @@ fn clipped(
 ) {
     let clip = painted
         .iter()
+        // Only boxes that actually clip participate: a text run sits inside
+        // its own node's box, and clipping it to that box would cut the line
+        // whenever the origin lands on the box's edge.
         .filter(|painted| {
-            point.0 >= painted.bounds.x
+            painted.clips
+                && point.0 >= painted.bounds.x
                 && point.1 >= painted.bounds.y
                 && point.0 <= painted.bounds.x + painted.bounds.size.width.get()
                 && point.1 <= painted.bounds.y + painted.bounds.size.height.get()

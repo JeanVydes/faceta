@@ -34,6 +34,11 @@ impl Color {
         }
     }
 
+    /// Returns the color with a different alpha.
+    pub const fn with_alpha(self, alpha: u8) -> Self {
+        Self { alpha, ..self }
+    }
+
     /// Returns the red channel.
     pub const fn red(self) -> u8 {
         self.red
@@ -300,6 +305,18 @@ impl Border {
             width: Insets::all(width),
             color,
             style,
+        }
+    }
+
+    /// Creates a solid border that strokes only the given sides.
+    ///
+    /// This covers the CSS one-sided rules, such as `border-top` under a
+    /// footer row or `border-right` on a sidebar.
+    pub const fn sides(width: Insets<Length>, color: Color) -> Self {
+        Self {
+            width,
+            color,
+            style: BorderStyle::Solid,
         }
     }
 }

@@ -9,7 +9,7 @@ use faceta_core::{identity::NodeId, runtime::Snapshot, view::NodeSnapshot};
 use faceta_layout::{Bounds, LayoutError, LayoutItem, LayoutResult, Length, Measure, Size, solve};
 use faceta_style::TextStyle;
 
-use super::text::{TextError, shape};
+use super::text::{TextError, shape_rich};
 
 /// A node could not be measured.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -135,36 +135,43 @@ fn intersect(a: Bounds, b: Bounds) -> Option<Bounds> {
     })
 }
 
-/// Measures one leaf from its accessible name and declared layout.
+/// Measures one leaf from its content and declared layout.
+///
+/// The returned size is the content box: the solver adds the node's padding
+/// itself, and `measure.available` is already reduced by it. Measuring at that
+/// width is what keeps a line from wrapping differently than it paints.
 fn measure_node(node: &NodeSnapshot, measure: Measure) -> Result<Size<Length>, MeasureError> {
-    // Measure the same value the presenter draws: rich text when present,
-    // the accessible name otherwise.
-    let text = match node.content() {
-        Some(rich) => rich.plain(),
-        None => node
-            .semantics()
-            .map_or_else(String::new, |semantics| semantics.name().to_owned()),
-    };
-    let style = node
+    // Measure the same value the presenter draws: rich text with its per-span
+    // styles when present, the accessible name in the node's style otherwise.
+    let fallback = node
         .style()
         .text
         .unwrap_or_else(|| TextStyle::new().size(Length::units(14)));
-    // Reserve the same horizontal inset the presenter leaves for text, so a
-    // measured line never overflows its box.
-    let inset = 8.0;
+    let spans: Vec<(String, TextStyle)> = match node.content() {
+        Some(rich) => rich
+            .spans()
+            .iter()
+            .map(|span| (span.text().to_owned(), *span.style()))
+            .collect(),
+        None => node
+            .semantics()
+            .map(|semantics| (semantics.name().to_owned(), fallback))
+            .into_iter()
+            .collect(),
+    };
     let available = match measure.available.width {
-        faceta_layout::Available::Definite(width) => (width - inset).max(1.0),
+        faceta_layout::Available::Definite(width) => width.max(1.0),
         faceta_layout::Available::MinContent | faceta_layout::Available::MaxContent => 10_000.0,
     };
     let width = Length::new(available).unwrap_or(Length::ZERO);
-    let shaped = shape(&text, &style, width)?;
+    let shaped = shape_rich(&spans, width)?;
     let (text_width, text_height) = shaped.size();
     Ok(Size::new(
         measure
             .known
             .width
             .and_then(|value| Length::new(value).ok())
-            .unwrap_or_else(|| Length::new(text_width + inset).unwrap_or(Length::ZERO)),
+            .unwrap_or_else(|| Length::new(text_width).unwrap_or(Length::ZERO)),
         measure
             .known
             .height

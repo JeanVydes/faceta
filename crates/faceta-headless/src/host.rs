@@ -82,6 +82,18 @@ impl<A: Application> Headless<A> {
         Ok(step)
     }
 
+    /// Runs every turn that is ready now, up to `limit`.
+    ///
+    /// Unlike [`Headless::run_until_quiescent`] this never advances the clock,
+    /// so a presenter can drain input and effects without skipping deadlines.
+    pub fn run_ready(&mut self, limit: usize) -> Result<usize, DriveError> {
+        let mut turns = 0;
+        while turns < limit && self.step()?.is_some() {
+            turns += 1;
+        }
+        Ok(turns)
+    }
+
     /// Runs scheduled work until nothing remains or `limit` turns pass.
     ///
     /// Returns the number of turns that ran. Time advances to the next
