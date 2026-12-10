@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*", "tools/xtask"]
+members = ["crates/*", "tools/xtask", "tools/faceta-inspect"]
 default-members = ["crates/faceta"]
 resolver = "3"
 

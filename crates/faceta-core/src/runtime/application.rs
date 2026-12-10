@@ -12,7 +12,7 @@ pub(super) type Finished<M, E> = (
     Vec<Scheduled<Command<M, E>>>,
     Vec<super::Pending<E>>,
 );
-use super::{Command, CommandId, Completion, OperationId, SubmitError};
+use super::{Command, CommandId, Completion, OperationId, SubmitError, ViewContext};
 
 /// A portable application with an explicit model and command vocabulary.
 pub trait Application {
@@ -28,6 +28,22 @@ pub trait Application {
     /// This projection is read-only with respect to application state. Keys are
     /// unique among siblings, and may repeat under distinct parents.
     fn view(&self, state: &Self::State) -> Vec<Node<Self::Message>>;
+
+    /// Describes the current roots with dependency tracking.
+    ///
+    /// The runtime calls this once per turn instead of [`Application::view`].
+    /// `watch` declares the state projections a body reads and `memo` reuses a
+    /// subtree whose projections are unchanged. The default forwards to
+    /// `view`, so an application that does not track dependencies keeps its
+    /// exact behavior; overriding this method is what opts into memoization.
+    fn compose(
+        &self,
+        state: &Self::State,
+        context: &mut ViewContext<'_, Self::Message>,
+    ) -> Vec<Node<Self::Message>> {
+        let _ = context;
+        self.view(state)
+    }
 
     /// Applies one message to application state.
     ///

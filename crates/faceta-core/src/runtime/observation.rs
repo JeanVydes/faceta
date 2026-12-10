@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::identity::{RuntimeId, SemanticPath};
 use crate::view::NodeSnapshot;
 
-use super::{CommandId, Receipt};
+use super::{CommandId, Receipt, ViewWork};
 
 /// The revision of a runtime's published control projection.
 ///
@@ -137,6 +137,17 @@ pub enum TraceEvent {
         node: crate::identity::NodeId,
         /// Phases that need work.
         phases: crate::view::Dirty,
+    },
+    /// A view was evaluated with dependency tracking.
+    ///
+    /// Recorded once per dispatched command, before the projection is
+    /// reconciled, so the counts describe the work of that turn's view even
+    /// when the turn publishes nothing.
+    Evaluated {
+        /// Command whose turn evaluated the view.
+        command: CommandId,
+        /// Bodies executed, memos reused, projections watched and roots produced.
+        work: ViewWork,
     },
     /// A command reached its terminal outcome.
     Resolved {

@@ -945,6 +945,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "faceta-inspect-cli"
+version = "0.0.0"
+dependencies = [
+ "faceta-inspect",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "faceta-layout"
 version = "0.0.0"
 dependencies = [

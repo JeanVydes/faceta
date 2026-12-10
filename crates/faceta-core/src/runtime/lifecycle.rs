@@ -44,6 +44,9 @@ pub enum Fault {
     /// The runtime cannot assign a larger logical revision.
     #[error("logical revision exhausted")]
     RevisionExhausted,
+    /// A memoized view was observed changing what it depends on.
+    #[error("memo {0} changed its dependencies while it was being evaluated")]
+    UnstableMemo(String),
 }
 
 /// A runtime could not initialize its first snapshot.

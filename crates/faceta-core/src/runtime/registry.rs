@@ -14,6 +14,25 @@ use crate::{
 
 use super::{ActionRequest, Fault, Rejection};
 
+/// What one reconciliation did to the retained instances.
+///
+/// These are structural counts of the registry itself: a node is `inserted`
+/// when it mounts a new retained instance, `updated` when its identity is
+/// kept, `removed` when it is retired, and `unchanged` when a kept instance
+/// reports no dirty phase. A kept instance that changed is counted in
+/// `updated` only, so `inserted + updated + removed` matches the projection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reconciled {
+    /// Paths that mounted a new retained instance.
+    pub inserted: usize,
+    /// Paths that kept their instance.
+    pub updated: usize,
+    /// Instances retired because their path disappeared or changed kind.
+    pub removed: usize,
+    /// Kept instances whose dirty phases are all clear.
+    pub unchanged: usize,
+}
+
 pub(super) struct Registry<M> {
     instances: Arena<Retained<M>>,
     paths: BTreeMap<SemanticPath, NodeId>,
@@ -58,9 +77,13 @@ impl<M> Registry<M> {
             .message(request.action, &request.payload)?)
     }
 
-    pub(super) fn reconcile(&mut self, roots: Vec<Node<M>>) -> Result<Vec<NodeSnapshot>, Fault> {
+    pub(super) fn reconcile(
+        &mut self,
+        roots: Vec<Node<M>>,
+    ) -> Result<(Vec<NodeSnapshot>, Reconciled), Fault> {
+        let mut counts = Reconciled::default();
         let (entries, paths) = prepare(roots)?;
-        self.remove_absent(&paths, &entries)?;
+        self.remove_absent(&paths, &entries, &mut counts)?;
 
         let mut siblings: BTreeMap<Option<SemanticPath>, Vec<SemanticPath>> = BTreeMap::new();
         for entry in &entries {
@@ -94,7 +117,7 @@ impl<M> Registry<M> {
                     retained.kind != entry.kind || retained.parent != parent
                 }),
             };
-            projection.push(self.retain(
+            let node = self.retain(
                 entry.path,
                 Retained {
                     parent,
@@ -103,11 +126,20 @@ impl<M> Registry<M> {
                 },
                 moved,
                 fresh,
-            )?);
+            )?;
+            if fresh {
+                counts.inserted = counts.inserted.saturating_add(1);
+            } else {
+                counts.updated = counts.updated.saturating_add(1);
+                if !node.dirty().any() {
+                    counts.unchanged = counts.unchanged.saturating_add(1);
+                }
+            }
+            projection.push(node);
         }
 
         self.order = siblings;
-        Ok(projection)
+        Ok((projection, counts))
     }
 
     /// Reports whether a path changed its index among the siblings of a parent.
@@ -122,14 +154,18 @@ impl<M> Registry<M> {
         &mut self,
         paths: &BTreeSet<SemanticPath>,
         entries: &[Prepared<M>],
+        counts: &mut Reconciled,
     ) -> Result<(), Fault> {
         let mut failure = None;
+        let mut retired = 0;
         self.paths.retain(|path, id| {
             if paths.contains(path) {
                 return true;
             }
             if self.instances.remove(*id).is_none() {
                 failure.get_or_insert(Fault::InvalidSlot(*id));
+            } else {
+                retired += 1;
             }
             false
         });
@@ -146,11 +182,14 @@ impl<M> Registry<M> {
                 if retained.kind != entry.kind {
                     if self.instances.remove(id).is_none() {
                         failure.get_or_insert(Fault::InvalidSlot(id));
+                    } else {
+                        retired += 1;
                     }
                     self.paths.remove(&entry.path);
                 }
             }
         }
+        counts.removed = counts.removed.saturating_add(retired);
         failure.map_or(Ok(()), Err)
     }
 

@@ -12,6 +12,10 @@ faceta-layout.workspace = true
 faceta-style.workspace = true
 thiserror.workspace = true
 
+[[test]]
+name = "evaluation"
+path = "tests/evaluation/main.rs"
+
 [[bench]]
 name = "turn"
 harness = false

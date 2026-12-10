@@ -7,8 +7,9 @@ use crate::view::NodeSnapshot;
 
 use super::{
     ActionRequest, Application, CancelReason, Command, CommandId, Commit, Completion, DriveError,
-    Effect, Fault, Lifetime, OperationId, Outcome, Pending, Receipt, Rejection, Revision, Snapshot,
-    StartError, Status, Step, SubmitError, TraceEvent, Update,
+    Effect, Fault, Lifetime, MemoStore, OperationId, Outcome, Pending, Receipt, Rejection,
+    Revision, Snapshot, StartError, Status, Step, SubmitError, TraceEvent, Update, ViewContext,
+    ViewWork,
     queue::{Queue, Queued, Scheduled},
     registry::Registry,
 };
@@ -48,6 +49,9 @@ pub struct Runtime<A: Application> {
     app: A,
     state: A::State,
     registry: Registry<A::Message>,
+    /// Memoized view bodies, kept across turns so unchanged subtrees are reused.
+    memos: MemoStore<A::Message>,
+    work: ViewWork,
     queue: Queue<Command<A::Message, A::Effect>>,
     published: Arc<Snapshot>,
     status: Status,
@@ -71,11 +75,20 @@ impl<A: Application> Runtime<A> {
     pub fn new(app: A, state: A::State, limits: Limits) -> Result<Self, StartError> {
         let runtime = next_runtime().ok_or(StartError::IdentityExhausted)?;
         let mut registry = Registry::new(runtime);
-        let nodes = registry.reconcile(app.view(&state))?;
+        let mut memos = MemoStore::new();
+        let (roots, work) = {
+            let mut context = ViewContext::new(&mut memos);
+            let roots = app.compose(&state, &mut context);
+            context.count_nodes(roots.len());
+            (roots, context.finish())
+        };
+        let (nodes, _reconciled) = registry.reconcile(roots)?;
         Ok(Self {
             app,
             state,
             registry,
+            memos,
+            work,
             queue: Queue::new(runtime, limits.commands),
             published: Arc::new(Snapshot {
                 revision: Revision {
@@ -104,6 +117,14 @@ impl<A: Application> Runtime<A> {
     /// Returns the current execution phase.
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    /// Returns the work the most recent view evaluation did.
+    ///
+    /// Counts are body executions, not dirty flags: a memo reused without
+    /// running its body increments `skipped`, never `evaluated`.
+    pub fn view_work(&self) -> ViewWork {
+        self.work
     }
 
     /// Iterates over the diagnostic events still retained, oldest first.
@@ -252,10 +273,20 @@ impl<A: Application> Runtime<A> {
             }
         }
         let (deferred, scheduled, planned) = context.finish();
+        let (roots, work) = {
+            let mut context = ViewContext::new(&mut self.memos);
+            let roots = self.app.compose(&self.state, &mut context);
+            context.count_nodes(roots.len());
+            (roots, context.finish())
+        };
+        self.work = work;
+        self.record(TraceEvent::Evaluated { command: id, work });
+        // Reused nodes keep the identity their path already had, so reconciliation
+        // sees exactly what a full rebuild would have produced.
         let result = self
             .registry
-            .reconcile(self.app.view(&self.state))
-            .and_then(|nodes| self.publish(id, nodes));
+            .reconcile(roots)
+            .and_then(|(nodes, _reconciled)| self.publish(id, nodes));
 
         match result {
             Ok(commit) => {

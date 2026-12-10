@@ -15,11 +15,27 @@ use super::{Action, ActionError, Dirty, NodeKind, NodeSnapshot, Semantics};
 ///
 /// Keys are local to the parent. Reusing the same component beneath a different
 /// parent creates a different semantic path and retained identity.
+///
+/// Nodes are cheap to clone: children are copied structurally and the action
+/// factories inside semantics are shared. A memoized view returns a clone of
+/// the subtree it retained, which behaves exactly like rebuilding it, so the
+/// clone is available for every message type.
 pub struct Node<M> {
     pub(crate) key: NodeKey,
     pub(crate) kind: NodeKind,
     pub(crate) properties: Properties<M>,
     pub(crate) children: Vec<Self>,
+}
+
+impl<M> Clone for Node<M> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            kind: self.kind,
+            properties: self.properties.clone(),
+            children: self.children.clone(),
+        }
+    }
 }
 
 pub(crate) struct Properties<M> {
@@ -29,6 +45,19 @@ pub(crate) struct Properties<M> {
     pub(crate) caret: Option<usize>,
     pub(crate) interaction: super::Interaction,
     pub(crate) semantics: Option<Semantics<M>>,
+}
+
+impl<M> Clone for Properties<M> {
+    fn clone(&self) -> Self {
+        Self {
+            layout: self.layout.clone(),
+            style: self.style.clone(),
+            content: self.content.clone(),
+            caret: self.caret,
+            interaction: self.interaction,
+            semantics: self.semantics.clone(),
+        }
+    }
 }
 
 impl<M> Node<M> {

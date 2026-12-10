@@ -7,9 +7,21 @@ use crate::runtime::Payload;
 use super::{Action, ActionError, REDACTED, SemanticRole, SemanticSnapshot};
 
 /// One bound action and the message factory it produces.
+///
+/// The factory is shared so a described control can be cloned, which lets a
+/// memoized view reuse a subtree it already built.
 struct Binding<M> {
     action: Action,
-    message: Box<dyn Fn(&Payload) -> M>,
+    message: Arc<dyn Fn(&Payload) -> M>,
+}
+
+impl<M> Clone for Binding<M> {
+    fn clone(&self) -> Self {
+        Self {
+            action: self.action,
+            message: Arc::clone(&self.message),
+        }
+    }
 }
 
 /// Optional accessible metadata and action bindings for a view node.
@@ -22,6 +34,18 @@ pub struct Semantics<M> {
     enabled: bool,
     sensitive: bool,
     bindings: Vec<Binding<M>>,
+}
+
+impl<M> Clone for Semantics<M> {
+    fn clone(&self) -> Self {
+        Self {
+            role: self.role,
+            name: self.name.clone(),
+            enabled: self.enabled,
+            sensitive: self.sensitive,
+            bindings: self.bindings.clone(),
+        }
+    }
 }
 
 impl<M> Semantics<M> {
@@ -67,7 +91,7 @@ impl<M> Semantics<M> {
     ) -> Self {
         let binding = Binding {
             action,
-            message: Box::new(message),
+            message: Arc::new(message),
         };
         match self
             .bindings
@@ -103,7 +127,7 @@ impl<M> Semantics<M> {
                     let message = binding.message;
                     Binding {
                         action: binding.action,
-                        message: Box::new(move |payload| map(message(payload))),
+                        message: Arc::new(move |payload| map(message(payload))),
                     }
                 })
                 .collect(),
@@ -111,6 +135,7 @@ impl<M> Semantics<M> {
     }
 
     pub(super) fn snapshot(&self) -> SemanticSnapshot {
+        // Snapshotting reads the bindings without taking ownership of them.
         let actions: Vec<Action> = self
             .bindings
             .iter()
