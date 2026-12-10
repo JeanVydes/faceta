@@ -13,7 +13,7 @@ faceta-core.workspace = true
 faceta-layout = { workspace = true, features = ["engine"] }
 faceta-style.workspace = true
 accesskit = "0.24.1"
-accesskit_winit = "0.33.2"
+accesskit_winit = "0.34.3"
 parley = { version = "0.11.1", default-features = false, features = ["std", "complex-scripts"] }
 thiserror.workspace = true
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
