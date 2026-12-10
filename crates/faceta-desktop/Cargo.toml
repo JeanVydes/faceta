@@ -12,7 +12,7 @@ faceta-render = { path = "../faceta-render", optional = true }
 faceta-core.workspace = true
 faceta-layout = { workspace = true, features = ["engine"] }
 faceta-style.workspace = true
-accesskit = "0.24.1"
+accesskit = "0.25.2"
 accesskit_winit = "0.33.2"
 parley = { version = "0.11.1", default-features = false, features = ["std", "complex-scripts"] }
 thiserror.workspace = true
