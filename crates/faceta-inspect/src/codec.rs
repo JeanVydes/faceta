@@ -241,6 +241,7 @@ fn from_value(value: Value) -> Result<Message, RpcError> {
             -32003 => RpcError::PermissionDenied,
             -32004 => RpcError::UnsupportedVersion(message),
             -32005 => RpcError::Expired,
+            -32006 => RpcError::OperationConflict,
             _ => RpcError::Internal(message),
         })
     } else {
@@ -328,13 +329,22 @@ fn decode_node(value: &Value) -> NodeSummary {
 struct Parser<'a> {
     bytes: &'a [u8],
     position: usize,
+    depth: usize,
 }
+
+/// Maximum nesting a frame may use.
+///
+/// The parser is recursive, so an adversarial frame of a million open arrays
+/// would exhaust the stack long before the frame-size limit. Nesting beyond
+/// this is rejected as malformed input.
+const MAX_DEPTH: usize = 32;
 
 impl<'a> Parser<'a> {
     fn new(text: &'a str) -> Self {
         Self {
             bytes: text.as_bytes(),
             position: 0,
+            depth: 0,
         }
     }
 
@@ -349,24 +359,39 @@ impl<'a> Parser<'a> {
 
     fn parse_value(&mut self) -> Result<Value, RpcError> {
         self.skip_space();
-        match self.peek()? {
-            b'{' => self.parse_object(),
-            b'[' => self.parse_array(),
-            b'"' => Ok(Value::String(self.parse_string()?)),
+        let value = match self.peek()? {
+            b'{' => self.nested(Self::parse_object)?,
+            b'[' => self.nested(Self::parse_array)?,
+            b'"' => Value::String(self.parse_string()?),
             b't' => {
                 self.expect_literal("true")?;
-                Ok(Value::Bool(true))
+                Value::Bool(true)
             }
             b'f' => {
                 self.expect_literal("false")?;
-                Ok(Value::Bool(false))
+                Value::Bool(false)
             }
             b'n' => {
                 self.expect_literal("null")?;
-                Ok(Value::Null)
+                Value::Null
             }
-            _ => self.parse_number(),
+            _ => self.parse_number()?,
+        };
+        Ok(value)
+    }
+
+    /// Runs a container parser one level deeper, enforcing [`MAX_DEPTH`].
+    fn nested(
+        &mut self,
+        body: fn(&mut Self) -> Result<Value, RpcError>,
+    ) -> Result<Value, RpcError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(RpcError::InvalidRequest);
         }
+        self.depth += 1;
+        let value = body(self);
+        self.depth -= 1;
+        value
     }
 
     fn parse_object(&mut self) -> Result<Value, RpcError> {

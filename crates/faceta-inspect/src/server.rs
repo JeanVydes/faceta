@@ -59,14 +59,45 @@ impl Default for SessionLimits {
 }
 
 /// A terminal outcome retained for one admitted operation.
+///
+/// Receipts are retained only for completed operations, newest last, up to
+/// [`SessionLimits::receipts`]. A receipt is scoped to this session and to the
+/// canonical identity of the request that produced it: reusing the same
+/// identifier for a different method or parameters is a conflict, not a
+/// duplicate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Receipt {
     /// Operation identifier supplied by the client.
     pub operation: Id,
+    /// Canonical identity of the admitted request.
+    pub request: RequestIdentity,
     /// Outcome returned to the client.
     pub outcome: Outcome,
     /// Virtual time at which the operation expired, if it did.
     pub expired_at: Option<u64>,
+}
+
+/// The canonical identity of an operation: its method and parameters.
+///
+/// Two requests with the same identifier are the same operation only when
+/// this identity matches. The identifier alone is client-chosen and cannot be
+/// trusted to name one operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequestIdentity {
+    /// Method name.
+    pub method: String,
+    /// Typed parameters.
+    pub params: Params,
+}
+
+impl RequestIdentity {
+    /// Builds the identity of a request.
+    pub fn of(request: &Request) -> Self {
+        Self {
+            method: request.method.clone(),
+            params: request.params.clone(),
+        }
+    }
 }
 
 /// What the server needs from its host to answer requests.
@@ -184,7 +215,29 @@ impl<H: Host> Session<H> {
         self.capabilities.iter().copied()
     }
 
+    /// Returns the number of receipts currently retained.
+    ///
+    /// Receipts are retained only for completed operations and are evicted
+    /// oldest first when [`SessionLimits::receipts`] is reached.
+    pub fn retained_receipts(&self) -> usize {
+        self.receipts.len()
+    }
+
+    /// Returns the host that backs this session.
+    pub fn host(&self) -> &H {
+        &self.host
+    }
+
+    /// Returns the host mutably, for tests that inspect what a session did.
+    pub fn host_mut(&mut self) -> &mut H {
+        &mut self.host
+    }
+
     /// Handles one frame and returns the encoded reply, if any.
+    ///
+    /// Requests and notifications share one admission path: a notification
+    /// can only do what a request with the same method and parameters could
+    /// do, including capability checks and deadline enforcement.
     ///
     /// # Errors
     ///
@@ -200,7 +253,10 @@ impl<H: Host> Session<H> {
                 outcome: self.dispatch(request),
             }),
             Message::Notification { method, params } => {
-                self.notify(&method, &params);
+                // A notification carries no identifier, so it keeps no
+                // receipt, but it is admitted and authorized exactly like a
+                // request. Its failure is not reported back by design.
+                let _ = self.execute(&method, &params);
                 None
             }
             Message::Response { .. } => return Err(RpcError::InvalidRequest),
@@ -208,61 +264,62 @@ impl<H: Host> Session<H> {
         Ok(reply.map(|reply| super::codec::encode(&reply)))
     }
 
-    fn notify(&mut self, method: &str, params: &Params) {
-        if method != "inspect/action" {
-            return;
-        }
-        if let Params::Action { path, action } = params
-            && let Ok(path) = path.parse::<SemanticPath>()
-        {
-            let snapshot = self.host.latest();
-            if let Some(node) = snapshot.find(&path)
-                && action == "activate"
-            {
-                let request = ActionRequest::new(node.id(), Action::Activate)
-                    .at_revision(snapshot.revision());
-                let _ = self.host.submit(request);
-            }
-        }
+    /// Reports the virtual time at which this session considers work expired.
+    fn expired_at(&self) -> Option<u64> {
+        self.deadline_millis
+            .filter(|deadline| self.now_millis > *deadline)
+            .map(|_| self.now_millis)
     }
 
     fn dispatch(&mut self, request: Request) -> Outcome {
+        let identity = RequestIdentity::of(&request);
         if let Some(previous) = self
             .receipts
             .iter()
             .find(|receipt| receipt.operation == request.id)
         {
-            // Deduplication is scoped to the retained receipts: a repeated
-            // identifier returns the remembered outcome until it is evicted.
-            return previous.outcome.clone();
+            // Deduplication is scoped to the retained receipts and to the
+            // canonical request identity: the same identifier with different
+            // work is a conflict, never a silent replay of another outcome.
+            return if previous.request == identity {
+                previous.outcome.clone()
+            } else {
+                Outcome::Err(RpcError::OperationConflict)
+            };
         }
-        let outcome = match self.perform(&request) {
-            Ok(value) => Outcome::Ok(value),
-            Err(error) => Outcome::Err(error),
-        };
-        // An operation that outlived its deadline keeps a typed receipt so a
-        // repeated identifier still reports what happened.
-        let expired_at = self
-            .deadline_millis
-            .filter(|deadline| self.now_millis > *deadline)
-            .map(|_| self.now_millis);
+
+        // An expired deadline is rejected before any effect runs. A timeout
+        // after admission still leaves the outcome uncertain, which is why
+        // the receipt records it instead of claiming the operation failed.
+        let expired_at = self.expired_at();
         let outcome = match expired_at {
             Some(_) => Outcome::Err(RpcError::Expired),
-            None => outcome,
+            None => match self.execute(&request.method, &request.params) {
+                Ok(value) => Outcome::Ok(value),
+                Err(error) => Outcome::Err(error),
+            },
         };
-        if self.receipts.len() == self.limits.receipts {
-            self.receipts.pop_front();
+
+        if self.limits.receipts > 0 {
+            while self.receipts.len() >= self.limits.receipts {
+                self.receipts.pop_front();
+            }
+            self.receipts.push_back(Receipt {
+                operation: request.id,
+                request: identity,
+                outcome: outcome.clone(),
+                expired_at,
+            });
         }
-        self.receipts.push_back(Receipt {
-            operation: request.id,
-            outcome: outcome.clone(),
-            expired_at,
-        });
         outcome
     }
 
-    fn perform(&mut self, request: &Request) -> Result<ResultValue, RpcError> {
-        match request.method.as_str() {
+    /// Performs one operation after admission.
+    ///
+    /// This is the only place that reads the host or submits actions, so
+    /// every entry path shares its capability checks and validation.
+    fn execute(&mut self, method: &str, params: &Params) -> Result<ResultValue, RpcError> {
+        match method {
             "inspect/version" => Ok(ResultValue::Text(VERSION.to_owned())),
             "inspect/capabilities" => Ok(ResultValue::Capabilities(
                 self.capabilities
@@ -279,7 +336,7 @@ impl<H: Host> Session<H> {
             "inspect/tree" => {
                 self.require(Capability::Observe)?;
                 let snapshot = self.host.latest();
-                let nodes = match &request.params {
+                let nodes = match params {
                     Params::Page { offset, limit } => snapshot
                         .nodes()
                         .iter()
@@ -293,7 +350,7 @@ impl<H: Host> Session<H> {
             }
             "inspect/action" => {
                 self.require(Capability::Mutate)?;
-                let Params::Action { path, action } = &request.params else {
+                let Params::Action { path, action } = params else {
                     return Err(RpcError::InvalidParams);
                 };
                 if action != "activate" {
@@ -301,6 +358,8 @@ impl<H: Host> Session<H> {
                 }
                 let path: SemanticPath = path.parse().map_err(|_| RpcError::InvalidParams)?;
                 let snapshot = self.host.latest();
+                // The path only locates the control. The handle and the
+                // revision are the preconditions the runtime revalidates.
                 let node = snapshot.find(&path).ok_or(RpcError::InvalidParams)?;
                 let revision = self.host.submit(
                     ActionRequest::new(node.id(), Action::Activate)
@@ -334,12 +393,12 @@ impl<H: Host> Session<H> {
                 self.require(Capability::Observe)?;
                 let Params::Page {
                     offset: sequence, ..
-                } = request.params
+                } = params
                 else {
                     return Err(RpcError::InvalidParams);
                 };
                 let latest = self.host.latest().revision();
-                let cursor = Cursor::at(latest_with(latest, sequence as u64));
+                let cursor = Cursor::at(latest_with(latest, *sequence as u64));
                 Ok(match resume(cursor, latest) {
                     Resume::Current => ResultValue::Text("current".to_owned()),
                     Resume::Next(revision) => ResultValue::Revision(revision.sequence()),

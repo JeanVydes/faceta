@@ -105,9 +105,12 @@ pub enum RpcError {
     /// The version was not supported.
     #[error("unsupported version {0}")]
     UnsupportedVersion(String),
-    /// The request expired after admission.
+    /// The request expired before it was admitted, so it had no effect.
     #[error("request expired")]
     Expired,
+    /// The operation identifier was reused for a different request.
+    #[error("operation identifier already names a different request")]
+    OperationConflict,
     /// The server failed internally.
     #[error("internal error: {0}")]
     Internal(String),
@@ -124,6 +127,7 @@ impl RpcError {
             Self::PermissionDenied => -32003,
             Self::UnsupportedVersion(_) => -32004,
             Self::Expired => -32005,
+            Self::OperationConflict => -32006,
             Self::Internal(_) => -32603,
         }
     }

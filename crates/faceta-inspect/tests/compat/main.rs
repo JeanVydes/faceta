@@ -86,3 +86,35 @@ fn encodes_a_request_that_decodes_back_to_the_same_value() {
     );
     assert_eq!(decode(&frame), Ok(message));
 }
+
+#[test]
+fn rejects_pathologically_nested_frames_without_overflowing_the_stack() {
+    let deep = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x\",\"params\":{}{}}}",
+        "[".repeat(100_000),
+        "]".repeat(100_000)
+    );
+    assert_eq!(decode(&deep), Err(RpcError::InvalidRequest));
+}
+
+#[test]
+fn accepts_reasonable_nesting() {
+    let nested = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x\",\"params\":{}{}}}",
+        "[".repeat(8),
+        "]".repeat(8)
+    );
+    assert!(decode(&nested).is_ok());
+}
+
+#[test]
+fn decodes_the_operation_conflict_error() {
+    let frame = r#"{"jsonrpc":"2.0","id":5,"error":{"code":-32006,"message":"conflict"}}"#;
+    assert_eq!(
+        decode(frame),
+        Ok(Message::Response {
+            id: Id::Number(5),
+            outcome: Outcome::Err(RpcError::OperationConflict),
+        })
+    );
+}

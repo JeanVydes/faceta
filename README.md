@@ -1,21 +1,51 @@
 # Faceta
 
-Faceta is a native Rust GUI framework designed for inspection and semantic control. The goal is to define an interface once, run it on GPU desktop or in a terminal, and drive it through the same control API in a desktop session or a headless test.
+Faceta is a native Rust interface framework designed for portable application semantics, incremental presentation and first-class programmatic inspection and control.
 
-Faceta's first portable runtime slice runs in a headless host. The sample exercises semantic control lookup, bounded command dispatch, and immutable observations through the public facade. The desktop and terminal presenters and local IPC are planned work.
+Applications define their behavior using portable components, semantic actions and visual primitives. Native desktop, terminal and headless hosts consume the same logical application model. Faceta is intended for applications operated by humans, assistive technologies and automated agents.
 
 ## Design
 
-- Typed declarative views reconcile into a retained tree of controls with stable semantic paths and generational IDs.
-- Desktop is the primary target. Its presenter will use winit, wgpu, Vello, Taffy, and Parley and track incremental layout, paint, rasterization, and composition.
-- Terminal and headless hosts exercise the same model, semantic actions, and state transitions. Each presentation reports geometry and captures in its own units and formats.
-- The control API will support in-process queries and actions first, then a versioned local JSON-RPC transport.
+- Renderer-independent application semantics.
+- Retained semantic identity.
+- Revisioned state and observations.
+- Typed actions and managed effects.
+- Native desktop presentation.
+- Terminal presentation.
+- Headless execution.
+- Programmatic inspection and control.
+- Optional reusable component libraries.
+- Incremental execution where supported and verified.
 
-See the [architecture](docs/architecture.md) for boundaries, the [foundation plan](docs/foundation-plan.md) for the current work, and the [delivery roadmap](docs/roadmap.md) for the 1.0 acceptance criteria.
+## Architecture
+
+The portable runtime owns application state. Presentation backends own platform resources and output. Inspection observes committed state and submits authorized actions. Faceta does not impose a mandatory widget catalog.
+
+The workspace is documented in [ARCHITECTURE.md](ARCHITECTURE.md) and the normative subsystem contracts under [`architecture/`](architecture/).
+
+## Project status
+
+Facade features: `desktop`, `terminal`, `headless`, `inspect`, `components`, none enabled by default.
+
+| Area | State |
+| --- | --- |
+| Portable runtime, identity, reconciliation, patches | Implemented and tested headless |
+| Text editing, focus, capture, modal scopes | Implemented and tested headless |
+| Inspection queries, cursors, subscriptions, JSON-RPC codec | Implemented and tested headless |
+| Local Unix-socket IPC | Implemented; Windows named pipes are unavailable |
+| Desktop host (winit, Parley, Taffy, Vello/wgpu) | Implemented; verified on Linux Wayland/X11 only |
+| Terminal presenter | Implemented and tested with cell snapshots |
+| Optional component library | Implemented as an external consumer of the public API |
+| Incremental GPU raster reuse | Not implemented; see [docs/performance.md](docs/performance.md) |
+| macOS and Windows native behavior | Not certified |
+
+See the [supported platform matrix](docs/platforms.md) and the [implementation roadmap](docs/implementation/roadmap.md) for verified capabilities and remaining limitations.
+
+Do not interpret architectural targets as completed features.
 
 ## Development
 
-Install [rustup](https://rustup.rs/) and run these commands from the repository root. The workspace pins Rust 1.94.1 with the 2024 edition.
+Install [rustup](https://rustup.rs/). The workspace pins Rust 1.94.1 with the 2024 edition.
 
 ```sh
 cargo check --locked
@@ -24,11 +54,9 @@ cargo test --locked --workspace --all-features
 cargo run --locked -p faceta --features headless,inspect --example headless_counter
 ```
 
-The [`faceta` crate](crates/faceta/README.md) is the Rust facade. It re-exports the portable API from `faceta-core`, `faceta-style` and `faceta-layout`, with opt-in `desktop`, `terminal`, `headless`, `inspect`, and `components` features. Each implementation has its own Cargo package. `faceta-render` owns GPU rendering and is reached through the desktop crate. Faceta imposes no widget catalog: `faceta-style` owns visual values, `faceta-layout` owns spatial intent and solving, and applications compose their own controls from nodes. An optional `faceta-components` library offers ready-made controls without being required.
+Read [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
 
-The implementation crates are private workspace packages, so the source build is the supported distribution during development. The [release guide](docs/releasing.md) records the registry decision required before the facade can ship to crates.io.
-
-See [contributing](CONTRIBUTING.md) for Git practices, validation, and packaging.
+The [`faceta` crate](crates/faceta/README.md) is the Rust facade. Each implementation has its own Cargo package, and `faceta-render` owns GPU rendering, reached through the desktop crate. Implementation crates are private workspace packages, so the source build is the supported distribution during development; [docs/releasing.md](docs/releasing.md) records the registry decision.
 
 ## License
 
